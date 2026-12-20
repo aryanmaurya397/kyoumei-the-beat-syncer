@@ -115,17 +115,41 @@ app.get('/api/rooms/:code', (req, res) => {
   res.status(ok ? 200 : 404).json({ exists: ok });
 });
 
+// The default library, playable in every room. Clients fetch it once and refetch when told it changed.
+app.get('/api/library', (_req, res) => res.json(store.getLibrary(store.GLOBAL)));
+
+// Checks the library password (it is the admin token of the 'global' pseudo-room).
+app.post('/api/library/login', async (req, res) => {
+  const ok = typeof req.body?.password === 'string' && req.body.password === store.libraryPassword();
+  if (!ok) await new Promise((r) => setTimeout(r, 800)); // slow down guessing
+  res.status(ok ? 200 : 403).json({ ok });
+});
+
 app.use(
   '/api/rooms/:code',
   libraryRouter((code, { deletedSongId } = {}) => {
-    io.to(code).emit('library', store.getLibrary(code));
-    const l = live.get(code);
-    if (l && deletedSongId && l.queue[l.index] === deletedSongId) {
-      advance(code, +1, true);
-      broadcastState(code);
+    if (code === store.GLOBAL) io.emit('globalLibrary');
+    else io.to(code).emit('library', store.getLibrary(code));
+    // If the song that was deleted is playing somewhere, skip ahead there.
+    for (const [roomCode, l] of live) {
+      if (deletedSongId && l.queue[l.index] === deletedSongId && (code === store.GLOBAL || code === roomCode)) {
+        advance(roomCode, +1, true);
+        broadcastState(roomCode);
+      }
     }
   }),
 );
+
+// `npm run import` writes to the database from another process. PRAGMA data_version changes
+// when that happens, so poll it and tell every client to refetch the default library.
+let lastDataVersion = store.dataVersion();
+setInterval(() => {
+  const v = store.dataVersion();
+  if (v !== lastDataVersion) {
+    lastDataVersion = v;
+    io.emit('globalLibrary');
+  }
+}, 4000);
 
 // Audio files. express.static supports Range requests, which seeking needs.
 app.use('/media', express.static(store.UPLOADS_DIR, { maxAge: '30d', immutable: true }));
@@ -199,7 +223,7 @@ io.on('connection', (socket) => {
       case 'play': {
         // Play a song: the queue becomes the playlist it was picked from, or the whole library.
         const pl = playlistId != null ? store.getPlaylist(code, Number(playlistId)) : null;
-        const queue = pl ? store.playlistSongIds(pl.id) : store.listSongs(code).map((s) => s.id);
+        const queue = pl ? store.playlistSongIds(pl.id) : store.playableSongIds(code);
         let index = songId != null ? queue.indexOf(Number(songId)) : 0;
         if (index < 0 || !queue.length) return reply(ack, { ok: false, error: 'Song not found' });
         l.queue = queue;
@@ -215,7 +239,7 @@ io.on('connection', (socket) => {
       case 'resume':
         if (!song) {
           // Nothing loaded yet: start the whole library.
-          l.queue = store.listSongs(code).map((s) => s.id);
+          l.queue = store.playableSongIds(code);
           l.playlistId = null;
           if (l.queue.length) startAt(l, 0);
           break;
@@ -287,4 +311,7 @@ io.on('connection', (socket) => {
   });
 });
 
-server.listen(PORT, () => console.log(`SyncRoom server on http://localhost:${PORT}`));
+server.listen(PORT, () => {
+  console.log(`SyncRoom server on http://localhost:${PORT}`);
+  console.log(`Default library: open /library, password is in data/library-password.txt`);
+});

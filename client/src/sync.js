@@ -64,8 +64,36 @@ export class SyncedPlayer {
     this.timer = setInterval(() => this.correct(), 1000);
   }
 
+  // Route the <audio> element through an AnalyserNode so the UI can react to the beat.
+  // Must run inside the user's tap, or the AudioContext starts suspended (and the audio silent).
+  setupAnalyser() {
+    if (this.ctx) {
+      this.ctx.resume();
+      return;
+    }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    try {
+      const ctx = new AC();
+      const source = ctx.createMediaElementSource(this.audio);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 1024; // ~43 Hz per bin at 44.1 kHz
+      analyser.smoothingTimeConstant = 0.7;
+      source.connect(analyser);
+      analyser.connect(ctx.destination);
+      ctx.resume();
+      this.ctx = ctx;
+      this.analyser = analyser;
+      // Browsers can suspend the context (e.g. tab in background); audio flows through it, so wake it.
+      this.audio.addEventListener('play', () => ctx.state !== 'running' && ctx.resume());
+    } catch {
+      /* no visualizer, audio still plays directly */
+    }
+  }
+
   async unlock() {
     const a = this.audio;
+    this.setupAnalyser();
     a.src = silentWav();
     try { await a.play(); } catch { /* some browsers still refuse; apply() will retry */ }
     a.pause();
@@ -124,6 +152,7 @@ export class SyncedPlayer {
 
   destroy() {
     clearInterval(this.timer);
+    this.ctx?.close();
     this.audio.removeEventListener('loadedmetadata', this._onMeta);
     this.audio.pause();
   }

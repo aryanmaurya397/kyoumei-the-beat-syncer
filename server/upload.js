@@ -6,7 +6,7 @@ import path from 'node:path';
 import { parseFile } from 'music-metadata';
 import * as store from './db.js';
 
-const AUDIO_EXT = new Set(['.mp3', '.m4a', '.aac', '.ogg', '.oga', '.opus', '.wav', '.flac', '.webm']);
+export const AUDIO_EXT = new Set(['.mp3', '.m4a', '.aac', '.ogg', '.oga', '.opus', '.wav', '.flac', '.webm']);
 
 const upload = multer({
   storage: multer.diskStorage({
@@ -17,6 +17,18 @@ const upload = multer({
   limits: { fileSize: 60 * 1024 * 1024, files: 100 },
   fileFilter: (_req, file, cb) => cb(null, AUDIO_EXT.has(path.extname(file.originalname).toLowerCase())),
 });
+
+// Read title/artist/duration from an audio file. Throws if it isn't playable audio.
+export async function probe(filePath, originalName) {
+  const meta = await parseFile(filePath, { duration: true });
+  const duration = meta.format.duration;
+  if (!duration || !isFinite(duration)) throw new Error('could not read duration');
+  return {
+    title: (meta.common.title || path.parse(originalName).name).slice(0, 200),
+    artist: meta.common.artist?.slice(0, 200),
+    duration,
+  };
+}
 
 // Library (songs + playlists) routes. Every write needs the room's admin token.
 export function libraryRouter(onLibraryChange) {
@@ -35,11 +47,8 @@ export function libraryRouter(onLibraryChange) {
     const failed = [];
     for (const f of req.files ?? []) {
       try {
-        const meta = await parseFile(f.path, { duration: true });
-        const duration = meta.format.duration;
-        if (!duration || !isFinite(duration)) throw new Error('could not read duration');
-        const title = meta.common.title || path.parse(f.originalname).name;
-        const id = store.addSong(code, { title, artist: meta.common.artist, file: f.filename, duration });
+        const info = await probe(f.path, f.originalname);
+        const id = store.addSong(code, { ...info, file: f.filename });
         added.push(id);
       } catch (e) {
         fs.rm(f.path, () => {});
@@ -53,7 +62,8 @@ export function libraryRouter(onLibraryChange) {
   r.delete('/songs/:id', (req, res) => {
     const { code } = req.params;
     const song = store.getSong(code, Number(req.params.id));
-    if (!song) return res.status(404).json({ error: 'Song not found' });
+    // Rooms can see default songs, but only the library itself may delete them.
+    if (!song || song.global !== (code === store.GLOBAL)) return res.status(404).json({ error: 'Song not found' });
     store.deleteSong(code, song.id);
     fs.rm(path.join(store.UPLOADS_DIR, song.file), () => {});
     onLibraryChange(code, { deletedSongId: song.id });

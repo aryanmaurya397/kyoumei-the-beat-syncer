@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 
 const DATA_DIR = process.env.DATA_DIR || path.resolve(import.meta.dirname, '../data');
 export const UPLOADS_DIR = path.join(DATA_DIR, 'uploads');
@@ -44,7 +45,29 @@ db.exec(`
     pos INTEGER NOT NULL,
     PRIMARY KEY (playlist_id, song_id)
   );
+  CREATE TABLE IF NOT EXISTS imports (
+    src TEXT PRIMARY KEY,
+    song_id INTEGER NOT NULL REFERENCES songs(id) ON DELETE CASCADE
+  );
 `);
+
+// The default library is a pseudo-room with code 'global' (never joinable: room codes are 6 digits).
+// Its admin token is the library password.
+export const GLOBAL = 'global';
+const PASSWORD_FILE = path.join(DATA_DIR, 'library-password.txt');
+{
+  const row = db.prepare('SELECT admin_token FROM rooms WHERE code = ?').get(GLOBAL);
+  const wanted = process.env.LIBRARY_PASSWORD;
+  if (!row) {
+    const pw = wanted || crypto.randomBytes(6).toString('hex');
+    db.prepare('INSERT INTO rooms (code, admin_token, created_at) VALUES (?, ?, ?)').run(GLOBAL, pw, Date.now());
+  } else if (wanted && wanted !== row.admin_token) {
+    db.prepare('UPDATE rooms SET admin_token = ? WHERE code = ?').run(wanted, GLOBAL);
+  }
+  const pw = db.prepare('SELECT admin_token FROM rooms WHERE code = ?').get(GLOBAL).admin_token;
+  fs.writeFileSync(PASSWORD_FILE, pw + '\n', { mode: 0o600 });
+}
+export const libraryPassword = () => db.prepare('SELECT admin_token FROM rooms WHERE code = ?').get(GLOBAL).admin_token;
 
 const q = {
   room: db.prepare('SELECT * FROM rooms WHERE code = ?'),
@@ -54,12 +77,15 @@ const q = {
   upsertMember: db.prepare(`INSERT INTO members (room_code, client_id, name, role) VALUES (?, ?, ?, ?)
     ON CONFLICT(room_code, client_id) DO UPDATE SET name = excluded.name`),
   setRole: db.prepare('UPDATE members SET role = ? WHERE room_code = ? AND client_id = ?'),
-  songs: db.prepare('SELECT id, title, artist, file, duration FROM songs WHERE room_code = ? ORDER BY id'),
-  song: db.prepare('SELECT id, title, artist, file, duration FROM songs WHERE room_code = ? AND id = ?'),
+  songs: db.prepare(`SELECT id, title, artist, file, duration, room_code = 'global' AS global FROM songs WHERE room_code = ? ORDER BY id`),
+  globalSongs: db.prepare(`SELECT id, title, artist, file, duration, 1 AS global FROM songs WHERE room_code = 'global' ORDER BY artist COLLATE NOCASE, title COLLATE NOCASE`),
+  // A room can play its own songs and every default song.
+  song: db.prepare(`SELECT id, title, artist, file, duration, room_code = 'global' AS global FROM songs WHERE room_code IN (?, 'global') AND id = ?`),
   insertSong: db.prepare('INSERT INTO songs (room_code, title, artist, file, duration, created_at) VALUES (?, ?, ?, ?, ?, ?)'),
   deleteSong: db.prepare('DELETE FROM songs WHERE room_code = ? AND id = ?'),
-  playlists: db.prepare('SELECT id, name, accent FROM playlists WHERE room_code = ? ORDER BY id'),
-  playlist: db.prepare('SELECT id, name, accent FROM playlists WHERE room_code = ? AND id = ?'),
+  playlists: db.prepare(`SELECT id, name, accent, room_code = 'global' AS global FROM playlists WHERE room_code = ? ORDER BY name COLLATE NOCASE`),
+  playlist: db.prepare(`SELECT id, name, accent, room_code = 'global' AS global FROM playlists WHERE room_code IN (?, 'global') AND id = ?`),
+  ownPlaylist: db.prepare('SELECT id FROM playlists WHERE room_code = ? AND id = ?'),
   playlistSongIds: db.prepare('SELECT song_id FROM playlist_songs WHERE playlist_id = ? ORDER BY pos'),
   insertPlaylist: db.prepare('INSERT INTO playlists (room_code, name, accent) VALUES (?, ?, ?)'),
   renamePlaylist: db.prepare('UPDATE playlists SET name = ? WHERE room_code = ? AND id = ?'),
@@ -76,27 +102,31 @@ export const getMember = (code, clientId) => q.member.get(code, clientId);
 export const upsertMember = (code, clientId, name) => q.upsertMember.run(code, clientId, name, 'listener');
 export const setMemberRole = (code, clientId, role) => q.setRole.run(role, code, clientId);
 
-export const getSong = (code, id) => q.song.get(code, id);
-export const listSongs = (code) => q.songs.all(code);
+const bool = (r) => r && { ...r, global: !!r.global };
+export const getSong = (code, id) => bool(q.song.get(code, id));
+export const listSongs = (code) => q.songs.all(code).map(bool);
+// Everything a room can play: its own uploads first, then the default library.
+export const playableSongIds = (code) =>
+  [...q.songs.all(code), ...(code === GLOBAL ? [] : q.globalSongs.all())].map((s) => s.id);
 export const addSong = (code, { title, artist, file, duration }) =>
   Number(q.insertSong.run(code, title, artist ?? null, file, duration, Date.now()).lastInsertRowid);
 export const deleteSong = (code, id) => q.deleteSong.run(code, id).changes > 0;
 
 export const playlistSongIds = (playlistId) => q.playlistSongIds.all(playlistId).map((r) => r.song_id);
-export const getPlaylist = (code, id) => q.playlist.get(code, id);
+export const getPlaylist = (code, id) => bool(q.playlist.get(code, id));
 export const createPlaylist = (code, name) => {
   const accent = q.playlists.all(code).length % 5;
   return Number(q.insertPlaylist.run(code, name, accent).lastInsertRowid);
 };
 export const deletePlaylist = (code, id) => q.deletePlaylist.run(code, id).changes > 0;
 export function updatePlaylist(code, id, { name, songIds }) {
-  if (!getPlaylist(code, id)) return false;
+  if (!q.ownPlaylist.get(code, id)) return false; // a room can't edit default playlists
   db.exec('BEGIN');
   try {
     if (typeof name === 'string') q.renamePlaylist.run(name, code, id);
     if (Array.isArray(songIds)) {
       q.clearPlaylist.run(id);
-      const valid = new Set(listSongs(code).map((s) => s.id));
+      const valid = new Set(playableSongIds(code));
       [...new Set(songIds)].filter((s) => valid.has(s)).forEach((s, i) => q.addToPlaylist.run(id, s, i));
     }
     db.exec('COMMIT');
@@ -109,7 +139,20 @@ export function updatePlaylist(code, id, { name, songIds }) {
 
 export function getLibrary(code) {
   return {
-    songs: listSongs(code),
-    playlists: q.playlists.all(code).map((p) => ({ ...p, songIds: playlistSongIds(p.id) })),
+    songs: code === GLOBAL ? q.globalSongs.all().map(bool) : listSongs(code),
+    playlists: q.playlists.all(code).map((p) => ({ ...bool(p), songIds: playlistSongIds(p.id) })),
   };
 }
+
+// Bulk import bookkeeping (server/import.js), so re-running an import skips files already added.
+export const importedSongId = (src) => db.prepare('SELECT song_id FROM imports WHERE src = ?').get(src)?.song_id;
+export const markImported = (src, songId) => db.prepare('INSERT OR REPLACE INTO imports (src, song_id) VALUES (?, ?)').run(src, songId);
+export const findPlaylistByName = (code, name) =>
+  db.prepare('SELECT id FROM playlists WHERE room_code = ? AND name = ?').get(code, name)?.id;
+export const appendToPlaylist = (playlistId, songId) => {
+  const pos = db.prepare('SELECT COALESCE(MAX(pos), -1) + 1 AS p FROM playlist_songs WHERE playlist_id = ?').get(playlistId).p;
+  db.prepare('INSERT OR IGNORE INTO playlist_songs (playlist_id, song_id, pos) VALUES (?, ?, ?)').run(playlistId, songId, pos);
+};
+export const moveRoomSongsToGlobal = (code) =>
+  db.prepare(`UPDATE songs SET room_code = 'global' WHERE room_code = ?`).run(code).changes;
+export const dataVersion = () => db.prepare('PRAGMA data_version').get().data_version;

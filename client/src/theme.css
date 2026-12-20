@@ -91,3 +91,31 @@ input:focus, select:focus, button:focus-visible { outline: 2px solid var(--live)
 .dropzone { border: 2px dashed var(--upload); background: var(--upload-bg); border-radius: 12px; padding: 1.2rem; text-align: center; cursor: pointer; }
 .dropzone.over { border-style: solid; }
 .toast { position: fixed; bottom: 1rem; left: 50%; transform: translateX(-50%); background: var(--card); border: 1px solid var(--error); color: var(--error); padding: .6rem 1rem; border-radius: 10px; z-index: 20; }
+
+/* ---------- Search, misc ---------- */
+.search { width: 100%; margin-bottom: .75rem; }
+.tabs { flex-wrap: nowrap; overflow-x: auto; padding-bottom: .3rem; scrollbar-width: thin; }
+.tabs button { flex: none; }
+.cmd { display: block; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: .6rem .8rem; overflow-x: auto; white-space: nowrap; color: var(--live); }
+
+/* ---------- Beat reactive ----------
+   beat.js writes --pulse (beat hit, decays), --bass and --level (0..1) on .beat every frame. */
+.beat { --pulse: 0; --bass: 0; --level: 0; position: relative; }
+.beat-bg {
+  position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(70% 55% at 50% -10%, rgb(217 119 6 / calc(.05 + var(--pulse) * .22)), transparent 70%),
+    radial-gradient(45% 40% at 100% 100%, rgb(91 192 222 / calc(.03 + var(--level) * .16)), transparent 70%),
+    radial-gradient(45% 40% at 0% 90%, rgb(139 124 199 / calc(.02 + var(--bass) * .12)), transparent 70%);
+}
+.now-playing {
+  border-color: rgb(217 119 6 / calc(.25 + var(--pulse) * .6));
+  box-shadow: 0 0 calc(8px + var(--pulse) * 42px) rgb(217 119 6 / calc(var(--pulse) * .35));
+}
+.play-btn { transform: scale(calc(1 + var(--pulse) * .08)); box-shadow: 0 0 calc(var(--bass) * 26px) rgb(217 119 6 / .55); }
+.room-code { text-shadow: 0 0 calc(var(--pulse) * 18px) rgb(244 214 176 / .7); }
+.dot { box-shadow: 0 0 calc(var(--level) * 14px) var(--live); }
+.now-playing .progress > div { box-shadow: 0 0 calc(var(--bass) * 16px) var(--primary); }
+.viz { width: 100%; height: 64px; display: block; opacity: calc(.55 + var(--level) * .45); }
+@media (max-width: 600px) { .viz { height: 44px; } }
+@media (prefers-reduced-motion: reduce) { .viz { display: none; } }
