@@ -9,6 +9,8 @@ import YouTubeSearch from '../components/YouTubeSearch.jsx';
 import { navigate } from '../App.jsx';
 import Admin from './Admin.jsx';
 import SettingsButton, { useTheme } from '../components/Settings.jsx';
+import Scene from '../components/Scene.jsx';
+import { looksLikeName } from './Home.jsx';
 
 const EMPTY = { songs: [], playlists: [] };
 
@@ -24,7 +26,7 @@ function useWide(px = 700) {
 }
 
 export default function Room({ code }) {
-  const [name, setNameState] = useState(getName());
+  const [name, setNameState] = useState(() => (looksLikeName(getName()) ? getName() : ''));
   if (!name) return <NameGate onDone={setNameState} />;
   return <RoomInner code={code} name={name} />;
 }
@@ -34,10 +36,11 @@ function NameGate({ onDone }) {
   return (
     <div className="home">
       <form className="card stack" style={{ width: 'min(360px,100%)' }}
-        onSubmit={(e) => { e.preventDefault(); if (v.trim()) { setName(v); onDone(v.trim()); } }}>
+        onSubmit={(e) => { e.preventDefault(); if (looksLikeName(v)) { setName(v); onDone(v.trim()); } }}>
         <h2>What should we call you?</h2>
         <input autoFocus value={v} maxLength={30} onChange={(e) => setV(e.target.value)} placeholder="Your name" />
-        <button className="primary" disabled={!v.trim()}>Join</button>
+        {v.trim() && !looksLikeName(v) && <div className="muted name-hint">Use a name with letters in it</div>}
+        <button className="primary" disabled={!looksLikeName(v)}>Join</button>
       </form>
     </div>
   );
@@ -185,6 +188,7 @@ function RoomInner({ code, name }) {
 
   return (
     <div className="wrap stack beat" ref={wrapRef}>
+      <Scene intensity={0.45} />
       <div className="beat-bg" aria-hidden />
       <audio ref={audioRef} playsInline />
 

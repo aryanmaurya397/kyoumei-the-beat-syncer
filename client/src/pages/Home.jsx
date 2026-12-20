@@ -2,16 +2,28 @@ import { useState } from 'react';
 import { navigate } from '../App.jsx';
 import { getName, setName, setAdminToken } from '../identity.js';
 import SettingsButton from '../components/Settings.jsx';
+import Scene from '../components/Scene.jsx';
+
+// A name needs at least one letter: an all-digit "name" is usually a room code typed in the wrong box.
+export const looksLikeName = (n) => /\p{L}/u.test(n);
 
 export default function Home() {
-  const [name, setNameState] = useState(getName());
+  const [name, setNameState] = useState(() => (looksLikeName(getName()) ? getName() : ''));
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
   const needName = () => {
-    if (!name.trim()) {
-      setError('Enter your name first');
+    const n = name.trim();
+    if (/^\d{6}$/.test(n)) {
+      // Room code typed into the name box: move it where it belongs.
+      setCode(n);
+      setNameState('');
+      setError('That’s a room code, so it went to the join box. Now type your name.');
+      return true;
+    }
+    if (!looksLikeName(n)) {
+      setError(n ? 'Use a name with letters in it' : 'Enter your name first');
       return true;
     }
     setName(name);
@@ -46,10 +58,11 @@ export default function Home() {
 
   return (
     <div className="home">
+      <Scene />
       <div className="corner"><SettingsButton /></div>
       <div className="stack" style={{ width: 'min(400px, 100%)' }}>
         <div className="logo">SyncRoom</div>
-        <p className="muted" style={{ textAlign: 'center', marginTop: 0 }}>
+        <p className="muted tagline">
           One room, every device, the same second of the song.
         </p>
         <div className="card stack">

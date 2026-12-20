@@ -4,6 +4,7 @@ import { navigate } from '../App.jsx';
 import { getAdminToken, setAdminToken } from '../identity.js';
 import Admin from './Admin.jsx';
 import SettingsButton from '../components/Settings.jsx';
+import Scene from '../components/Scene.jsx';
 
 // /library: manage the default songs and playlists that every room can play.
 export default function LibraryPage() {
@@ -34,6 +35,7 @@ export default function LibraryPage() {
 
   return (
     <div className="wrap stack">
+      <Scene intensity={0.3} />
       <header className="row spread">
         <a className="logo" href="/" onClick={(e) => { e.preventDefault(); navigate('/'); }}
           style={{ color: 'var(--text)', textDecoration: 'none', fontSize: '1.4rem' }}>SyncRoom</a>

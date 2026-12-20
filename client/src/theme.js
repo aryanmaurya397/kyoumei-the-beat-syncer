@@ -8,28 +8,28 @@ const NAVY = '#13203b', CREAM = '#f3f3e6';
 // light/dark: base surfaces per mode. accent: buttons, progress, glow. c: four supporting colours.
 export const PALETTES = [
   // --- Minima (from Theme.qml) ---
-  { id: 'pillars', name: 'Pillars', group: 'Minima', accent: '#ff5a14', c: ['#0a7cc8', '#a6a3ff', '#ffd876', '#37608f'],
+  { id: 'pillars', layout: 'pillars', name: 'Pillars', group: 'Minima', accent: '#ff5a14', c: ['#0a7cc8', '#a6a3ff', '#ffd876', '#37608f'],
     light: { bg: CREAM, card: '#ffffff', ink: NAVY }, dark: { bg: '#13203b', card: '#1b2c50', ink: CREAM } },
-  { id: 'orb', name: 'Orb', group: 'Minima', accent: '#ff3b2f', c: ['#a6a3ff', '#ffa815', '#0a7cc8', '#37608f'],
+  { id: 'orb', layout: 'orb', name: 'Orb', group: 'Minima', accent: '#ff3b2f', c: ['#a6a3ff', '#ffa815', '#0a7cc8', '#37608f'],
     light: { bg: '#f9e1d1', card: '#fff3ea', ink: NAVY }, dark: { bg: '#0c2530', card: '#123543', ink: CREAM } },
-  { id: 'sky', name: 'Sky', group: 'Minima', accent: '#ff3b2f', c: ['#37608f', '#ffd876', '#a6a3ff', '#0a7cc8'],
+  { id: 'sky', layout: 'pillars', name: 'Sky', group: 'Minima', accent: '#ff3b2f', c: ['#37608f', '#ffd876', '#a6a3ff', '#0a7cc8'],
     light: { bg: '#bcd6f2', card: '#e3eefa', ink: NAVY }, dark: { bg: '#13203b', card: '#1d3157', ink: '#e3eefa' } },
-  { id: 'sun', name: 'Sun', group: 'Minima', accent: NAVY, accentDark: '#ff5a14', c: ['#a6a3ff', '#ffd876', '#0a7cc8', CREAM],
+  { id: 'sun', layout: 'sun', name: 'Sun', group: 'Minima', accent: NAVY, accentDark: '#ff5a14', c: ['#a6a3ff', '#ffd876', '#0a7cc8', CREAM],
     light: { bg: '#ff5a14', card: '#ff7a3e', ink: NAVY }, dark: { bg: '#1c1714', card: '#2a221d', ink: CREAM } },
-  { id: 'blocks', name: 'Blocks', group: 'Minima', accent: '#f26b5b', c: ['#3a8ee0', '#6b7550', '#ecd39a', '#f2846e'],
+  { id: 'blocks', layout: 'blocks', name: 'Blocks', group: 'Minima', accent: '#f26b5b', c: ['#3a8ee0', '#6b7550', '#ecd39a', '#f2846e'],
     light: { bg: '#f7f0e3', card: '#fffaf1', ink: NAVY }, dark: { bg: '#1c1714', card: '#2a221d', ink: '#f7f0e3' } },
-  { id: 'system', name: 'System', group: 'Minima', accent: '#ff5a14', c: ['#285e66', '#ffd876', '#9ccbb8', '#a6a3ff'],
+  { id: 'system', layout: 'stripes', name: 'System', group: 'Minima', accent: '#ff5a14', c: ['#285e66', '#ffd876', '#9ccbb8', '#a6a3ff'],
     light: { bg: '#eef2f7', card: '#ffffff', ink: NAVY }, dark: { bg: '#1c1714', card: '#29211c', ink: '#eef2f7' } },
   // --- ~/resources palettes ---
-  { id: 'midnight', name: 'Midnight Amber', group: 'Resources', accent: '#D97706', c: ['#5BC0DE', '#8B7CC7', '#3E5A3F', '#A88462'],
+  { id: 'midnight', layout: 'circles', name: 'Midnight Amber', group: 'Resources', accent: '#D97706', c: ['#5BC0DE', '#8B7CC7', '#3E5A3F', '#A88462'],
     light: { bg: '#f6efe4', card: '#fffaf2', ink: '#0B132B' }, dark: { bg: '#0B132B', card: '#1C2541', ink: '#F4D6B0' } },
-  { id: 'dusk', name: 'Purple Dusk', group: 'Resources', accent: '#5A3B8C', accentDark: '#8B7CC7', c: ['#C9C2E3', '#2A1E4D', '#8B7CC7', '#3A3A52'],
+  { id: 'dusk', layout: 'orb', name: 'Purple Dusk', group: 'Resources', accent: '#5A3B8C', accentDark: '#8B7CC7', c: ['#C9C2E3', '#2A1E4D', '#8B7CC7', '#3A3A52'],
     light: { bg: '#eeeaf7', card: '#faf8ff', ink: '#0E0B1D' }, dark: { bg: '#0E0B1D', card: '#2A1E4D', ink: '#C9C2E3' } },
-  { id: 'forest', name: 'Forest', group: 'Resources', accent: '#3E5A3F', accentDark: '#9cb68f', c: ['#6B7F67', '#C7CBB8', '#1E3A2E', '#3D4337'],
+  { id: 'forest', layout: 'pillars', name: 'Forest', group: 'Resources', accent: '#3E5A3F', accentDark: '#9cb68f', c: ['#6B7F67', '#C7CBB8', '#1E3A2E', '#3D4337'],
     light: { bg: '#eef0e6', card: '#fafbf5', ink: '#0F1F17' }, dark: { bg: '#0F1F17', card: '#1E3A2E', ink: '#C7CBB8' } },
-  { id: 'coffee', name: 'Coffee', group: 'Resources', accent: '#6B4A2E', accentDark: '#A88462', c: ['#D5C4AE', '#3A2418', '#A88462', '#4A4A46'],
+  { id: 'coffee', layout: 'blocks', name: 'Coffee', group: 'Resources', accent: '#6B4A2E', accentDark: '#A88462', c: ['#D5C4AE', '#3A2418', '#A88462', '#4A4A46'],
     light: { bg: '#f4ece1', card: '#fffaf3', ink: '#1A120E' }, dark: { bg: '#1A120E', card: '#3A2418', ink: '#D5C4AE' } },
-  { id: 'plum', name: 'Plum Coral', group: 'Resources', accent: '#D6598F', accentDark: '#FF6B6B', c: ['#7A2E6F', '#F4D7D4', '#D6598F', '#3B1B4F'],
+  { id: 'plum', layout: 'circles', name: 'Plum Coral', group: 'Resources', accent: '#D6598F', accentDark: '#FF6B6B', c: ['#7A2E6F', '#F4D7D4', '#D6598F', '#3B1B4F'],
     light: { bg: '#fbeeee', card: '#fff8f7', ink: '#1A0F2E' }, dark: { bg: '#1A0F2E', card: '#3B1B4F', ink: '#F4D7D4' } },
 ];
 
@@ -68,7 +68,7 @@ function albumToPalette({ dominant, vibrant, others }) {
   // Always 4 supporting colours, even for near-monochrome covers.
   const support = [...others, [h + 180, 0.5, 0.6], [h + 40, 0.5, 0.6], [h - 40, 0.5, 0.6], [h + 90, 0.5, 0.6]].slice(0, 4);
   return {
-    id: 'album', name: 'Album', light: { bg: lightBg, card: hslToHex([h, sat * 0.5, 0.97]), ink: hslToHex([h, 0.5, 0.13]) },
+    id: 'album', layout: 'orb', name: 'Album', light: { bg: lightBg, card: hslToHex([h, sat * 0.5, 0.97]), ink: hslToHex([h, 0.5, 0.13]) },
     dark: { bg: darkBg, card: hslToHex([h, sat, 0.15]), ink: hslToHex([h, 0.3, 0.92]) },
     accent: readable([accentHsl[0], accentHsl[1], Math.min(accentHsl[2], 0.5)], lightBg, 3),
     accentDark: readable([accentHsl[0], accentHsl[1], Math.max(accentHsl[2], 0.55)], darkBg, 3.5),
@@ -122,7 +122,7 @@ function apply() {
   root.dataset.mode = mode;
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', base.bg);
 
-  snapshot = { settings, album: !!useAlbum, dark, mode, paletteName: p.name };
+  snapshot = { settings, album: !!useAlbum, dark, mode, paletteName: p.name, layout: p.layout, seed: PALETTES.indexOf(p) + 1 };
   listeners.forEach((fn) => fn());
 }
 

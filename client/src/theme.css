@@ -20,7 +20,9 @@
 }
 
 * { box-sizing: border-box; }
-html, body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 var(--sans); }
+html { background: var(--bg); }
+/* body stays transparent: a body background would paint over the scene shapes (z-index -2) */
+html, body { margin: 0; color: var(--text); font: 15px/1.45 var(--sans); }
 h1, h2, h3, .logo { font-family: var(--serif); font-weight: 600; margin: 0; }
 h2 { font-size: 1.15rem; margin-bottom: .75rem; }
 a { color: var(--live); }
@@ -174,3 +176,32 @@ input:focus, select:focus, button:focus-visible { outline: 2px solid var(--live)
 .gear { font-size: 1.15rem; width: 2.4rem; height: 2.4rem; padding: 0; border-radius: 50%; }
 .yt-add { border: 1px solid var(--line); border-radius: 14px; padding: .7rem .9rem; }
 .yt-add summary { cursor: pointer; }
+
+/* ---------- Minima scene (generative shapes behind the page) ---------- */
+.scene { position: fixed; inset: 0; z-index: -2; overflow: hidden; pointer-events: none; opacity: var(--scene-op, 1); --mx: 0; --my: 0; }
+.shape {
+  position: absolute; transform-origin: 50% 100%;
+  transition: left .9s cubic-bezier(.45,0,.55,1), top .9s cubic-bezier(.45,0,.55,1), width .9s cubic-bezier(.45,0,.55,1),
+    height .9s cubic-bezier(.45,0,.55,1), border-radius .9s, background-color .9s, scale .12s linear;
+  translate: calc(var(--mx) * var(--depth) * 1px) calc(var(--my) * var(--depth) * 1px);
+  animation: float 8s ease-in-out infinite; animation-delay: var(--delay);
+}
+.shape.circles, .shape.orb.shape-3, .shape.sun { transform-origin: 50% 50%; }
+@keyframes float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-16px); } }
+.shape.stripes, .shape.sun { animation-duration: 14s; }
+/* in a room, shapes breathe with the music (like Minima's pillars with cava) */
+.beat .shape { scale: 1 calc(1 + var(--level) * .25 + var(--pulse) * .07); }
+.beat .shape.circles, .beat .shape.orb.shape-3, .beat .shape.sun { scale: calc(1 + var(--level) * .12 + var(--pulse) * .05); }
+@media (prefers-reduced-motion: reduce) { .shape { animation: none; translate: none; scale: none; } }
+
+/* frosted cards so the scene shows through */
+.home .card, .glass {
+  background: color-mix(in srgb, var(--card) 78%, transparent);
+  backdrop-filter: blur(18px) saturate(1.3);
+  -webkit-backdrop-filter: blur(18px) saturate(1.3);
+}
+.home .logo { text-shadow: 0 2px 24px color-mix(in srgb, var(--bg) 70%, transparent); }
+.beat .card:not(.now-playing) { background: color-mix(in srgb, var(--card) 93%, transparent); }
+.name-hint { font-size: .85rem; }
+.tagline { text-align: center; margin: 0 auto; padding: .3rem .9rem; border-radius: 99px; width: fit-content;
+  background: color-mix(in srgb, var(--card) 70%, transparent); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
