@@ -6,7 +6,7 @@ export const useTheme = () => useSyncExternalStore(subscribeTheme, getTheme);
 
 const MODES = [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark'], ['black', 'Black']];
 const AUTO_STEPS = [0, 5, 10, 30];
-const VIZ_STEPS = ['auto', 'circle', 'bars'];
+const VIZ_STEPS = ['auto', 'dither', 'circle', 'bars'];
 
 // Gear button + Minima Control-style panel. Settings are per device.
 export default function SettingsButton() {

@@ -10,6 +10,8 @@ import { navigate } from '../App.jsx';
 import Admin from './Admin.jsx';
 import SettingsButton, { useTheme } from '../components/Settings.jsx';
 import Scene from '../components/Scene.jsx';
+import SplitFlap from '../components/SplitFlap.jsx';
+import DitherPlanet from '../components/DitherPlanet.jsx';
 import { looksLikeName } from './Home.jsx';
 
 const EMPTY = { songs: [], playlists: [] };
@@ -148,6 +150,14 @@ function RoomInner({ code, name }) {
 
   const song = state?.song;
   const cover = coverUrl(song);
+  // Frequency data for the dither planet (same analyser beat.js reads).
+  const levelsBuf = useRef(new Uint8Array(512));
+  const getLevels = useCallback(() => {
+    const p = playerRef.current, an = p?.analyser;
+    if (!an || p.audio.paused) return null;
+    an.getByteFrequencyData(levelsBuf.current);
+    return levelsBuf.current;
+  }, []);
   useEffect(() => { setAlbumImage(cover); }, [cover]);
 
   // Warm the cache with the next song so the switch is instant, even on a slow phone.
@@ -200,7 +210,7 @@ function RoomInner({ code, name }) {
   const pos = expectedPosition(state, now);
   const currentPl = playlists.find((p) => p.id === state?.playlistId);
   const totalSongs = roomLib.songs.length + globalLib.songs.length;
-  const viz = theme.settings.viz === 'auto' ? (wide ? 'circle' : 'bars') : theme.settings.viz;
+  const viz = theme.settings.viz === 'auto' ? (wide ? 'dither' : 'bars') : theme.settings.viz;
   const drift = isYt ? ytRef.current?.drift : playerRef.current?.drift ?? 0;
 
   return (
@@ -233,7 +243,7 @@ function RoomInner({ code, name }) {
           <span className="muted">Room</span>
           <button className="room-code" title="Copy code"
             onClick={() => navigator.clipboard?.writeText(code).then(() => flash('Code copied'), () => {})}>
-            {code}
+            <SplitFlap text={code} size="md" label={`Room code ${code}`} />
           </button>
         </div>
         <div className="row">
@@ -258,6 +268,11 @@ function RoomInner({ code, name }) {
               </div>
             )}
           </div>
+          {!isYt && viz === 'dither' && (
+            <div className="planet-wrap">
+              <DitherPlanet cover={cover} getLevels={getLevels} explodeKey={song?.id ?? 0} />
+            </div>
+          )}
           {!isYt && viz === 'circle' && (
             <div className="disc-wrap">
               <canvas ref={ringRef} aria-hidden />
@@ -267,10 +282,15 @@ function RoomInner({ code, name }) {
           )}
           <div className="np-info">
             <div className="row" style={{ flexWrap: 'nowrap' }}>
-              {!isYt && viz !== 'circle' && cover && <img className="cover-sm" src={cover} alt="" style={{ width: 56, height: 56 }} />}
+              {!isYt && viz === 'bars' && cover && <img className="cover-sm" src={cover} alt="" style={{ width: 56, height: 56 }} />}
               <div className="grow">
                 <div className="muted">{currentPl ? `Playlist · ${currentPl.name}` : isYt ? 'YouTube' : 'Now playing'}</div>
-                <h1 className="ellipsis" style={{ fontSize: '1.6rem' }}>{song ? song.title : 'Nothing playing'}</h1>
+                {song && [...song.title].length <= 14 ? (
+                  // short titles flip in on an airport board when the song changes
+                  <h1 className="np-title-flap"><SplitFlap text={song.title} size="sm" /></h1>
+                ) : (
+                  <h1 className="ellipsis" style={{ fontSize: '1.6rem' }}>{song ? song.title : 'Nothing playing'}</h1>
+                )}
                 {song?.artist && <div className="muted ellipsis">{song.artist}</div>}
               </div>
             </div>

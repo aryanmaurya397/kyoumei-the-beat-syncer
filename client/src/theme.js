@@ -89,16 +89,16 @@ export async function setAlbumImage(url) {
   apply();
 }
 
-function apply() {
-  const mode = resolvedMode();
+// The full set of CSS variables for one mode of the current palette (or album colours).
+// Exported so a component can preview another mode (the Day/Night before-after hero).
+export function themeVars(mode) {
   const useAlbum = settings.album && albumPalette;
   const p = useAlbum ? albumPalette : PALETTES.find((x) => x.id === settings.palette) ?? PALETTES[0];
   const dark = mode !== 'light';
   const base = mode === 'light' ? p.light : mode === 'black' ? { bg: '#000000', card: '#0d0d0d', ink: p.dark.ink } : p.dark;
   let accent = dark ? p.accentDark ?? p.accent : p.accent;
   if (contrast(accent, base.bg) < 2.2) accent = dark ? mix(accent, '#ffffff', 0.35) : mix(accent, '#000000', 0.35);
-
-  const v = {
+  const vars = {
     '--bg': base.bg,
     '--card': base.card,
     '--text': base.ink,
@@ -116,13 +116,19 @@ function apply() {
     '--error': dark ? '#ff6b6b' : '#d62f2f',
     '--pl-0': accent, '--pl-1': p.c[0], '--pl-2': p.c[1], '--pl-3': p.c[2], '--pl-4': p.c[3],
   };
+  return { vars, p, dark, useAlbum: !!useAlbum, bg: base.bg };
+}
+
+function apply() {
+  const mode = resolvedMode();
+  const { vars, p, dark, useAlbum, bg } = themeVars(mode);
   const root = document.documentElement;
-  for (const [k, val] of Object.entries(v)) root.style.setProperty(k, val);
+  for (const [k, val] of Object.entries(vars)) root.style.setProperty(k, val);
   root.style.colorScheme = dark ? 'dark' : 'light';
   root.dataset.mode = mode;
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', base.bg);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', bg);
 
-  snapshot = { settings, album: !!useAlbum, dark, mode, paletteName: p.name, layout: p.layout, seed: PALETTES.indexOf(p) + 1 };
+  snapshot = { settings, album: useAlbum, dark, mode, paletteName: p.name, layout: p.layout, seed: PALETTES.indexOf(p) + 1 };
   listeners.forEach((fn) => fn());
 }
 

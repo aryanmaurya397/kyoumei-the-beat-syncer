@@ -1,25 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { useTheme } from './Settings.jsx';
+import { createLiquid } from '../liquid.js';
 
-// Minima's generative wallpaper (~/.config/quickshell/minima/Desktop.qml), as a page background.
-// Five shapes; each palette has a layout (pillars, orb, circles, sun, blocks, stripes). Switching
-// palette morphs the shapes over 900 ms. They float gently, follow the mouse a little (parallax),
-// and inside a room they breathe with the music via --level / --pulse from beat.js.
-
-function useViewport() {
-  const [size, setSize] = useState({ W: innerWidth, H: innerHeight });
-  useEffect(() => {
-    const on = () => setSize({ W: innerWidth, H: innerHeight });
-    addEventListener('resize', on);
-    return () => removeEventListener('resize', on);
-  }, []);
-  return size;
-}
+// Minima's generative shapes (~/.config/quickshell/minima/Desktop.qml) as liquid pillars.
+// Colours come from the --pl-* variables *where the canvas sits*, so the same scene can be shown
+// in Day colours on one side of the before/after divider and Night colours on the other.
 
 // Same geometry as Minima's scene.geo(i), in pixels.
-function geo(layout, i, W, H, seed) {
+export function geo(layout, i, W, H, seed) {
   const rnd = (k) => { const x = Math.sin(seed * 97.13 + k * 13.7) * 43758.5453; return x - Math.floor(x); };
-  const narrow = W < 700; // phones: shapes span the whole width instead of the right two thirds
+  const narrow = W < 700; // phones: shapes span the whole width
   const x0 = narrow ? 0.02 : 0.36, step = narrow ? 0.2 : 0.127, pw = narrow ? 0.17 : 0.115;
   const hide = { x: W * (x0 + i * step), y: H + 40, w: W * pw, h: 0, r: (W * pw) / 2 };
   switch (layout) {
@@ -58,41 +48,24 @@ function geo(layout, i, W, H, seed) {
   }
 }
 
-export default function Scene({ intensity = 1 }) {
+export default function Scene({ intensity = 1, layout: forced, className = '' }) {
   const t = useTheme();
-  const { W, H } = useViewport();
   const ref = useRef(null);
-  const layout = t.layout ?? 'pillars';
+  const eng = useRef(null);
+  const layout = forced ?? t.layout ?? 'pillars';
+  const seed = t.seed ?? 1;
 
-  // Mouse parallax: write --mx/--my (-1..1); each shape moves by its own depth.
   useEffect(() => {
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    let raf = 0;
-    const on = (e) => {
-      cancelAnimationFrame(raf);
-      raf = requestAnimationFrame(() => {
-        ref.current?.style.setProperty('--mx', ((e.clientX / innerWidth) * 2 - 1).toFixed(3));
-        ref.current?.style.setProperty('--my', ((e.clientY / innerHeight) * 2 - 1).toFixed(3));
-      });
-    };
-    addEventListener('pointermove', on);
-    return () => { removeEventListener('pointermove', on); cancelAnimationFrame(raf); };
+    const c = ref.current;
+    eng.current = createLiquid(c, {
+      geo: (i, W, H) => geo(layout, i, W, H, seed),
+      colors: () => { const cs = getComputedStyle(c); return [1, 2, 3, 4, 0].map((i) => cs.getPropertyValue(`--pl-${i}`).trim()); },
+      beatEl: c.closest('.beat'),
+    });
+    return () => eng.current.destroy();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  useEffect(() => { eng.current?.setGeo((i, W, H) => geo(layout, i, W, H, seed)); }, [layout, seed]);
 
-  return (
-    <div className="scene" ref={ref} aria-hidden style={{ '--scene-op': intensity }}>
-      {[0, 1, 2, 3, 4].map((i) => {
-        const g = geo(layout, i, W, H, t.seed ?? 1);
-        return (
-          <div key={i} className={`shape shape-${i} ${layout}`}
-            style={{
-              left: g.x, top: g.y, width: g.w, height: g.h, borderRadius: g.r,
-              backgroundColor: `var(--pl-${(i + 1) % 5})`,
-              '--depth': [14, 26, 10, 32, 18][i],
-              '--delay': `${-i * 1.7}s`,
-            }} />
-        );
-      })}
-    </div>
-  );
+  return <canvas ref={ref} className={`scene ${className}`} aria-hidden style={{ opacity: intensity }} />;
 }

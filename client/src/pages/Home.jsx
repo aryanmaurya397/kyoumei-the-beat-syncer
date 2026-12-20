@@ -1,17 +1,31 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { navigate } from '../App.jsx';
 import { getName, setName, setAdminToken } from '../identity.js';
 import SettingsButton from '../components/Settings.jsx';
 import Scene from '../components/Scene.jsx';
+import BeforeAfter from '../components/BeforeAfter.jsx';
+import DitherPlanet from '../components/DitherPlanet.jsx';
+import SplitFlap from '../components/SplitFlap.jsx';
+import { melt } from '../liquid.js';
 
 // A name needs at least one letter: an all-digit "name" is usually a room code typed in the wrong box.
 export const looksLikeName = (n) => /\p{L}/u.test(n);
+
+const WORDS = ['TOGETHER', 'IN SYNC', 'OUT LOUD', 'ANYWHERE', 'AS ONE'];
 
 export default function Home() {
   const [name, setNameState] = useState(() => (looksLikeName(getName()) ? getName() : ''));
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [word, setWord] = useState(0);
+  const [boom, setBoom] = useState(0);
+
+  // Split-flap headline cycles every 3 s.
+  useEffect(() => {
+    const id = setInterval(() => setWord((w) => (w + 1) % WORDS.length), 3000);
+    return () => clearInterval(id);
+  }, []);
 
   const needName = () => {
     const n = name.trim();
@@ -30,6 +44,13 @@ export default function Home() {
     return false;
   };
 
+  // The planet explodes and the pillars melt, then we land in the room.
+  const goTo = (path) => {
+    setBoom((b) => b + 1);
+    melt();
+    setTimeout(() => navigate(path), matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 900);
+  };
+
   async function create() {
     if (needName()) return;
     setBusy(true);
@@ -37,10 +58,9 @@ export default function Home() {
       const res = await fetch('/api/rooms', { method: 'POST' });
       const room = await res.json();
       setAdminToken(room.code, room.adminToken);
-      navigate(`/room/${room.code}`);
+      goTo(`/room/${room.code}`);
     } catch {
       setError('Could not reach the server');
-    } finally {
       setBusy(false);
     }
   }
@@ -51,20 +71,32 @@ export default function Home() {
     if (!/^\d{6}$/.test(code)) return setError('Room codes are 6 digits');
     setBusy(true);
     const res = await fetch(`/api/rooms/${code}`).catch(() => null);
-    setBusy(false);
-    if (!res?.ok) return setError('No room with that code');
-    navigate(`/room/${code}`);
+    if (!res?.ok) { setBusy(false); return setError('No room with that code'); }
+    goTo(`/room/${code}`);
   }
 
   return (
-    <div className="home">
-      <Scene />
+    <div className="hero">
+      <BeforeAfter
+        day={<>
+          <Scene layout="pillars" />
+          <DitherPlanet variant="sun" explodeKey={boom} className="hero-orb" />
+          <h1 className="hero-head hero-serif">Quiet<br /><em>rooms.</em></h1>
+        </>}
+        night={<>
+          <Scene layout="pillars" />
+          <div className="orb-glow" aria-hidden />
+          <DitherPlanet variant="planet" explodeKey={boom} className="hero-orb" />
+          <h1 className="hero-head hero-bold">LOUD<br />NIGHTS.</h1>
+        </>}
+      />
       <div className="corner"><SettingsButton /></div>
-      <div className="stack" style={{ width: 'min(400px, 100%)' }}>
-        <div className="logo">SyncRoom</div>
-        <p className="muted tagline">
-          One room, every device, the same second of the song.
-        </p>
+
+      <div className="hero-ui">
+        <div className="flap-row">
+          <span className="flap-label">SyncRoom · we play</span>
+          <SplitFlap text={WORDS[word]} length={8} size="lg" />
+        </div>
         <div className="card stack">
           <input placeholder="Your name" value={name} maxLength={30} onChange={(e) => setNameState(e.target.value)} />
           <button className="primary" onClick={create} disabled={busy}>Create a room</button>
@@ -80,7 +112,7 @@ export default function Home() {
           />
           <button type="submit" disabled={busy || code.length !== 6}>Join room</button>
         </form>
-        {error && <div className="error" style={{ textAlign: 'center' }}>{error}</div>}
+        {error && <div className="error hero-error">{error}</div>}
       </div>
     </div>
   );
