@@ -1,0 +1,18 @@
+// Small localStorage helpers. crypto.randomUUID is unavailable over plain http on a LAN IP, so ids use Math.random.
+export function getClientId() {
+  let id = localStorage.getItem('syncroom:clientId');
+  if (!id) {
+    id = Array.from({ length: 24 }, () => Math.floor(Math.random() * 36).toString(36)).join('');
+    localStorage.setItem('syncroom:clientId', id);
+  }
+  return id;
+}
+export const getName = () => localStorage.getItem('syncroom:name') || '';
+export const setName = (n) => localStorage.setItem('syncroom:name', n.trim().slice(0, 30));
+export const getAdminToken = (code) => localStorage.getItem(`syncroom:admin:${code}`);
+export const setAdminToken = (code, t) => localStorage.setItem(`syncroom:admin:${code}`, t);
+
+export const fmt = (sec) => {
+  sec = Math.max(0, Math.floor(sec || 0));
+  return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+};
