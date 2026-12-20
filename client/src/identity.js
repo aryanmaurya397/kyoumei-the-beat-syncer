@@ -18,10 +18,11 @@ export const fmt = (sec) => {
 };
 
 // Cover image for a song: YouTube thumbnail (proxied), embedded album art, or none.
-export const coverUrl = (song) =>
+// size 'sm' = 96 px thumbnail for list rows (a few KB), default 480 px for the big disc / backgrounds.
+export const coverUrl = (song, size) =>
   !song ? null
     : song.source === 'youtube' ? `/api/youtube/thumb/${song.youtubeId}`
-      : song.hasCover ? `/api/cover/${song.id}` : null;
+      : song.hasCover ? `/api/cover/${song.id}${size === 'sm' ? '?s=96' : ''}` : null;
 
 // Word search over title + artist ("arijit tum" matches "Tum Hi Ho – Arijit Singh").
 export const matches = (q) => {

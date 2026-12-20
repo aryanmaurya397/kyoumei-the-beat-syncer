@@ -90,7 +90,9 @@ function RoomInner({ code, name }) {
     const yt = new YouTubePlayer(ytHostRef.current, clock, {
       onDuration: (songId, duration) => socket.emit('song:duration', { songId, duration }),
       onUnplayable: (songId) => socket.emit('song:unplayable', { songId }),
+      onReady: (songId) => socket.emit('song:ready', { songId }),
     });
+    player.onReady = (songId) => socket.emit('song:ready', { songId });
     player.onBlocked = () => setUnlocked(false);
     socketRef.current = socket;
     playerRef.current = player;
@@ -116,6 +118,7 @@ function RoomInner({ code, name }) {
       });
       if (!res.ok) { setFatal(res.error); socket.disconnect(); return; }
       setMe(res.me);
+      if (player.unlocked) socket.emit('player:active'); // reconnect after tapping
       setRoomLib(res.library);
       setOpenControl(res.openControl);
       onState(res.state);
@@ -146,6 +149,20 @@ function RoomInner({ code, name }) {
   const song = state?.song;
   const cover = coverUrl(song);
   useEffect(() => { setAlbumImage(cover); }, [cover]);
+
+  // Warm the cache with the next song so the switch is instant, even on a slow phone.
+  const preloadRef = useRef(null);
+  const nextId = state?.queue?.length > 1 ? state.queue[(state.index + 1) % state.queue.length] : null;
+  const nextSong = nextId != null ? (roomLib.songs.find((x) => x.id === nextId) ?? globalLib.songs.find((x) => x.id === nextId)) : null;
+  const nextSrc = nextSong?.source === 'file' ? `/media/${nextSong.file}` : '';
+  // Only once the current song has played ~10 s, so it never steals bandwidth from the start.
+  const startedAt = state?.startedAt;
+  useEffect(() => {
+    const el = preloadRef.current;
+    if (!el || !nextSrc || el.src.endsWith(nextSrc)) return;
+    const t = setTimeout(() => { el.src = nextSrc; el.load(); }, Math.max(0, (startedAt ?? 0) + 10000 - Date.now()));
+    return () => clearTimeout(t);
+  }, [nextSrc, startedAt]);
 
   const songsById = useMemo(() => {
     const m = new Map();
@@ -191,12 +208,14 @@ function RoomInner({ code, name }) {
       <Scene intensity={0.45} />
       <div className="beat-bg" aria-hidden />
       <audio ref={audioRef} playsInline />
+      <audio ref={preloadRef} preload="auto" muted aria-hidden />
 
       {!unlocked && me && (
         <div className="overlay">
           <div className="stack" style={{ alignItems: 'center' }}>
             <button className="primary tap-btn" onClick={async () => {
               ytRef.current.unlock(); // synchronously inside the tap (mobile autoplay rules)
+              socketRef.current.emit('player:active');
               await playerRef.current.unlock();
               setUnlocked(true);
             }}>
@@ -327,7 +346,7 @@ function RoomInner({ code, name }) {
 const PAGE = 100;
 
 function SongRow({ s, i, current, accent, canControl, onPlay, onQueue }) {
-  const cover = coverUrl(s);
+  const cover = coverUrl(s, 'sm');
   return (
     <li className={current ? 'current' : ''}>
       {accent && <span className="pl-tag" style={{ background: `var(--pl-${accent})` }} />}

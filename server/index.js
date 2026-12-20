@@ -4,6 +4,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Server } from 'socket.io';
+import sharp from 'sharp';
+import { ensureStream, hasStream, streamAll, streamPath } from './stream.js';
 import * as store from './db.js';
 import { libraryRouter } from './upload.js';
 import { youtubeRouter, resolve as resolveYoutube, parseYoutubeId } from './youtube.js';
@@ -59,10 +61,31 @@ function publicState(code) {
   };
 }
 
+// Before a new song's scheduled start, check every active device is ready; if not, push the
+// start back by a second (until 6 s have passed), so a slow phone doesn't start late.
+function scheduleGate(code) {
+  const l = getLive(code);
+  clearTimeout(l.gateTimer);
+  if (!l.gateOpen || l.paused) return;
+  l.gateTimer = setTimeout(async () => {
+    if (!l.gateOpen || l.paused) return;
+    const sockets = await io.in(code).fetchSockets();
+    const active = new Set(sockets.filter((s) => s.data.active).map((s) => s.data.clientId));
+    const missing = [...active].filter((id) => !l.ready.has(id));
+    if (missing.length && Date.now() < l.gateUntil) {
+      l.startedAt += 1000;
+      broadcastState(code);
+    } else {
+      l.gateOpen = false;
+    }
+  }, Math.max(0, l.startedAt - Date.now() - 250));
+}
+
 function broadcastState(code) {
   const l = getLive(code);
   l.version++;
   scheduleAutoNext(code);
+  scheduleGate(code);
   io.to(code).emit('state', publicState(code));
 }
 
@@ -80,12 +103,18 @@ function scheduleAutoNext(code) {
   }, Math.max(0, remainingMs) + 250);
 }
 
+// Every start (new song, resume, seek) is scheduled this far in the future, so slow devices
+// (phones through the tunnel) can load before the first note and everyone begins together.
+const START_LEAD_MS = 1500;
+
 function startAt(l, index, pos = 0) {
   if (index !== l.index) l.nextSlot = index + 1; // "Add to Up next" inserts here, in order
+  // New song: wait (up to 6 s) until every active device says it has loaded enough to play.
+  if (pos === 0) { l.ready = new Set(); l.gateUntil = Date.now() + 6000; l.gateOpen = true; }
   l.index = index;
   l.paused = false;
   l.pausedPos = 0;
-  l.startedAt = Date.now() - pos * 1000;
+  l.startedAt = Date.now() - pos * 1000 + START_LEAD_MS;
 }
 
 function advance(code, dir, auto = false) {
@@ -130,6 +159,7 @@ app.post('/api/library/login', async (req, res) => {
 app.use(
   '/api/rooms/:code',
   libraryRouter((code, { deletedSongId } = {}) => {
+    streamAll(); // light copies for anything new
     if (code === store.GLOBAL) io.emit('globalLibrary');
     else io.to(code).emit('library', store.getLibrary(code));
     // If the song that was deleted is playing somewhere, skip ahead there.
@@ -150,19 +180,91 @@ setInterval(() => {
   if (v !== lastDataVersion) {
     lastDataVersion = v;
     io.emit('globalLibrary');
+    streamAll();
   }
 }, 4000);
 
 app.use('/api/youtube', youtubeRouter());
 
-// Embedded album art, extracted at upload/import time.
-app.get('/api/cover/:id', (req, res) => {
+// Embedded album art, extracted at upload/import time, served as small WebP thumbnails
+// (originals are often 0.5–1.5 MB, which would compete with the music on a phone).
+// ?s=96 for list rows, default 480 for the big disc / background. Made once, cached on disk.
+const THUMB_SIZES = new Set([96, 480]);
+const thumbJobs = new Map();
+function thumb(src, size) {
+  const out = path.join(store.COVERS_DIR, `t${size}-${path.parse(src).name}.webp`);
+  if (fs.existsSync(out)) return Promise.resolve(out);
+  if (!thumbJobs.has(out)) {
+    thumbJobs.set(out, sharp(path.join(store.COVERS_DIR, src))
+      .resize(size, size, { fit: 'cover' })
+      .webp({ quality: size > 200 ? 78 : 70 })
+      .toFile(out)
+      .then(() => out)
+      .finally(() => thumbJobs.delete(out)));
+  }
+  return thumbJobs.get(out);
+}
+app.get('/api/cover/:id', async (req, res) => {
   const file = store.coverFile(Number(req.params.id));
   if (!file) return res.sendStatus(404);
-  res.set('Cache-Control', 'public, max-age=2592000, immutable').sendFile(path.join(store.COVERS_DIR, file));
+  const size = THUMB_SIZES.has(Number(req.query.s)) ? Number(req.query.s) : 480;
+  res.set('Cache-Control', 'public, max-age=2592000, immutable');
+  try {
+    res.sendFile(await thumb(path.basename(file), size));
+  } catch {
+    res.sendFile(path.join(store.COVERS_DIR, path.basename(file))); // unusual image format: send the original
+  }
 });
 
 // Audio files. express.static supports Range requests, which seeking needs.
+// MP3s usually start with an ID3 tag holding the album art (often 0.5–1.5 MB). A player can't
+// make a sound until it has downloaded all of that, so stream MP3s *without* the leading tag:
+// audio starts with the first frame. Covers are served separately (/api/cover).
+const tagSizes = new Map();
+function id3Size(file) {
+  if (tagSizes.has(file)) return tagSizes.get(file);
+  let size = 0;
+  try {
+    const fd = fs.openSync(file, 'r');
+    const b = Buffer.alloc(10);
+    fs.readSync(fd, b, 0, 10, 0);
+    fs.closeSync(fd);
+    if (b.toString('latin1', 0, 3) === 'ID3') {
+      size = 10 + (((b[6] & 127) << 21) | ((b[7] & 127) << 14) | ((b[8] & 127) << 7) | (b[9] & 127)) + (b[5] & 0x10 ? 10 : 0);
+    }
+  } catch { /* unreadable: serve as-is */ }
+  tagSizes.set(file, size);
+  return size;
+}
+
+app.get('/media/:file', (req, res, next) => {
+  const name = path.basename(req.params.file);
+  if (!name.endsWith('.mp3')) return next();
+  // Light 128 kbps copy if it exists (see stream.js), else the original minus its tag.
+  const full = hasStream(name) ? streamPath(name) : path.join(store.UPLOADS_DIR, name);
+  let st;
+  try { st = fs.statSync(full); } catch { return next(); }
+  const skip = id3Size(full) < st.size ? id3Size(full) : 0;
+  const total = st.size - skip;
+  res.set({
+    'Accept-Ranges': 'bytes',
+    'Content-Type': 'audio/mpeg',
+    'Cache-Control': 'public, max-age=2592000',
+    ETag: `"${st.size}-${Math.round(st.mtimeMs)}-${skip}"`,
+  });
+  if (req.fresh) return res.status(304).end();
+  const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '');
+  let start = 0, end = total - 1;
+  if (m) {
+    if (m[1] === '' && m[2] !== '') start = Math.max(0, total - Number(m[2])); // suffix range
+    else { start = Number(m[1] || 0); if (m[2] !== '') end = Math.min(Number(m[2]), total - 1); }
+    if (start > end || start >= total) return res.status(416).set('Content-Range', `bytes */${total}`).end();
+    res.status(206).set('Content-Range', `bytes ${start}-${end}/${total}`);
+  }
+  res.set('Content-Length', String(end - start + 1));
+  if (req.method === 'HEAD') return res.end();
+  fs.createReadStream(full, { start: skip + start, end: skip + end }).pipe(res);
+});
 app.use('/media', express.static(store.UPLOADS_DIR, { maxAge: '30d', immutable: true }));
 
 // Serve the built client in production.
@@ -292,7 +394,7 @@ io.on('connection', (socket) => {
       }
       case 'pause':
         if (!song || l.paused) break;
-        l.pausedPos = Math.min(positionOf(l), dur);
+        l.pausedPos = Math.max(0, Math.min(positionOf(l), dur));
         l.paused = true;
         break;
       case 'resume':
@@ -309,7 +411,7 @@ io.on('connection', (socket) => {
         if (!song) break;
         const p = Math.max(0, Math.min(Number(pos) || 0, dur - 0.5));
         if (l.paused) l.pausedPos = p;
-        else l.startedAt = Date.now() - p * 1000;
+        else l.startedAt = Date.now() - p * 1000 + START_LEAD_MS; // everyone jumps together
         break;
       }
       case 'next':
@@ -323,6 +425,16 @@ io.on('connection', (socket) => {
     }
     broadcastState(code);
     reply(ack, { ok: true });
+  });
+
+  // This device has tapped "start audio" (only those count for the ready gate).
+  socket.on('player:active', () => { socket.data.active = true; });
+  // This device has buffered the upcoming song.
+  socket.on('song:ready', ({ songId } = {}) => {
+    const { code, clientId } = socket.data;
+    const l = code && live.get(code);
+    if (!l?.gateOpen || l.queue[l.index] !== Number(songId)) return;
+    l.ready.add(clientId);
   });
 
   // A client's YouTube player knows the real length of a pasted link; the first report fills it in.
@@ -397,6 +509,7 @@ io.on('connection', (socket) => {
   });
 });
 
+streamAll();
 server.listen(PORT, () => {
   console.log(`SyncRoom server on http://localhost:${PORT}`);
   console.log(`Default library: open /library, password is in data/library-password.txt`);

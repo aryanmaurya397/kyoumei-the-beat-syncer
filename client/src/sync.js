@@ -31,6 +31,10 @@ export function createClock(socket) {
   };
 }
 
+// Seconds until a scheduled start (the server starts songs ~1.5 s in the future so every device
+// can load first). 0 when already playing or paused.
+export const untilStart = (state, now) => (!state?.song || state.paused ? 0 : Math.max(0, (state.startedAt - now) / 1000));
+
 export function expectedPosition(state, now) {
   if (!state?.song) return 0;
   if (state.paused) return state.pausedPos;
@@ -58,10 +62,16 @@ export class SyncedPlayer {
     this.unlocked = false;
     this.loadedSrc = null;
     this.drift = 0; // seconds, + means we're ahead
+    this.lead = 0; // learned seek latency (seconds)
+    this.learn = false;
+    this.lastSeek = 0;
+    this.startTimer = null;
     this.onBlocked = null;
     audio.preload = 'auto';
     this._onMeta = () => this.apply();
     audio.addEventListener('loadedmetadata', this._onMeta);
+    // Enough buffered to start: tell the server (it holds a new song's start for slow devices).
+    audio.addEventListener('canplay', () => this.state?.song && this.reportReady());
     this.timer = setInterval(() => this.correct(), 1000);
   }
 
@@ -124,26 +134,64 @@ export class SyncedPlayer {
       return;
     }
     if (a.readyState < 1) return;
-    const pos = expectedPosition(s, this.clock.now());
+    clearTimeout(this.startTimer);
+    const now = this.clock.now();
     a.playbackRate = 1;
+
+    // Scheduled start: wait at the start position (buffering meanwhile), then go on the exact moment.
+    const wait = untilStart(s, now);
+    if (wait > 0) {
+      if (!a.paused) a.pause();
+      const at = Math.max(0, (now - s.startedAt) / 1000 + wait); // where we'll start: usually 0, or the seek target
+      if (Math.abs(a.currentTime - at) > 0.05) a.currentTime = at;
+      if (a.readyState >= 3) this.reportReady();
+      this.startTimer = setTimeout(() => this.apply(), wait * 1000);
+      return;
+    }
+
+    const pos = expectedPosition(s, now);
     if (s.paused || (s.song.duration && pos >= s.song.duration)) {
       a.pause();
       if (Math.abs(a.currentTime - pos) > 0.05) a.currentTime = pos;
       return;
     }
-    if (Math.abs(a.currentTime - pos) > 0.25) a.currentTime = pos;
+    if (Math.abs(a.currentTime - pos) > 0.25) this.seekPlaying(pos);
     if (a.paused) a.play().catch(() => this.onBlocked?.());
+  }
+
+  reportReady() {
+    const id = this.state?.song?.id;
+    if (id == null || this.readyFor === id) return;
+    this.readyFor = id;
+    this.onReady?.(id);
+  }
+
+  // Jump while playing. A seek lands late by however long this device needs to fetch/decode,
+  // so aim ahead by a learned amount (fast laptop ~0, phone on mobile data maybe 0.5–1.5 s).
+  seekPlaying(pos) {
+    this.audio.currentTime = pos + this.lead;
+    this.lastSeek = Date.now();
+    this.learn = true;
   }
 
   // Runs every second. Small drift: speed up or slow down a little (inaudible). Big drift: jump.
   correct() {
     const a = this.audio, s = this.state;
     if (!this.unlocked || !s?.song || s.paused || a.paused || a.seeking || a.readyState < 3) return;
-    const diff = a.currentTime - expectedPosition(s, this.clock.now());
+    const now = this.clock.now();
+    if (untilStart(s, now) > 0) return;
+    const diff = a.currentTime - expectedPosition(s, now);
     this.drift = diff;
+    const sinceSeek = Date.now() - this.lastSeek;
+    // First reading after a seek tells us how late it landed: adjust the lead for next time.
+    if (this.learn && sinceSeek > 1200) {
+      if (Math.abs(diff) < 2.5) this.lead = Math.min(2.5, Math.max(0, this.lead - diff));
+      this.learn = false;
+    }
     if (Math.abs(diff) > 0.3) {
+      if (sinceSeek < 2000) return; // let the last seek settle first
       a.playbackRate = 1;
-      a.currentTime = expectedPosition(s, this.clock.now());
+      this.seekPlaying(expectedPosition(s, now));
     } else if (Math.abs(diff) > 0.04) {
       a.playbackRate = diff > 0 ? 0.97 : 1.03;
     } else {
@@ -153,6 +201,7 @@ export class SyncedPlayer {
 
   destroy() {
     clearInterval(this.timer);
+    clearTimeout(this.startTimer);
     this.ctx?.close();
     this.audio.removeEventListener('loadedmetadata', this._onMeta);
     this.audio.pause();

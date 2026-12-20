@@ -6,6 +6,7 @@ import path from 'node:path';
 import { parseFile } from 'music-metadata';
 import * as store from './db.js';
 import { parseYoutubeId, resolve } from './youtube.js';
+import { removeStream } from './stream.js';
 
 export const AUDIO_EXT = new Set(['.mp3', '.m4a', '.aac', '.ogg', '.oga', '.opus', '.wav', '.flac', '.webm']);
 
@@ -90,7 +91,7 @@ export function libraryRouter(onLibraryChange) {
     if (!song || song.global !== (code === store.GLOBAL)) return res.status(404).json({ error: 'Song not found' });
     const cover = store.coverFile(song.id);
     store.deleteSong(code, song.id);
-    if (song.file) fs.rm(path.join(store.UPLOADS_DIR, path.basename(song.file)), () => {});
+    if (song.file) { fs.rm(path.join(store.UPLOADS_DIR, path.basename(song.file)), () => {}); removeStream(song.file); }
     if (cover) fs.rm(path.join(store.COVERS_DIR, path.basename(cover)), () => {});
     onLibraryChange(code, { deletedSongId: song.id });
     res.json({ ok: true });

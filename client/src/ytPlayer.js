@@ -1,6 +1,6 @@
 // YouTube songs through the official IFrame player, kept in sync the same way as files:
 // position = serverNow - startedAt. YouTube only allows coarse speed steps, so drift is fixed by seeking.
-import { expectedPosition } from './sync.js';
+import { expectedPosition, untilStart } from './sync.js';
 
 let apiPromise;
 function loadApi() {
@@ -19,7 +19,8 @@ function loadApi() {
 const PLAYING = 1, PAUSED = 2, BUFFERING = 3;
 
 export class YouTubePlayer {
-  constructor(container, clock, { onDuration, onUnplayable } = {}) {
+  constructor(container, clock, { onDuration, onUnplayable, onReady } = {}) {
+    this.onReady = onReady;
     this.container = container;
     this.clock = clock;
     this.onDuration = onDuration;
@@ -85,10 +86,27 @@ export class YouTubePlayer {
       if (this.videoId) { p.stopVideo(); this.videoId = null; }
       return;
     }
-    const pos = expectedPosition(s, this.clock.now());
+    clearTimeout(this.startTimer);
+    const now = this.clock.now();
+    const wait = untilStart(s, now);
+    const pos = expectedPosition(s, now);
+    if (wait > 0) {
+      // Scheduled start: park at the start point, then play on the exact moment.
+      const at = Math.max(0, (now - s.startedAt) / 1000 + wait);
+      if (this.videoId !== s.song.youtubeId) {
+        this.videoId = s.song.youtubeId;
+        p.cueVideoById({ videoId: this.videoId, startSeconds: at });
+      } else {
+        if (p.getPlayerState() === PLAYING) p.pauseVideo();
+        p.seekTo(at, true);
+      }
+      if (this.readyFor !== s.song.id) { this.readyFor = s.song.id; this.onReady?.(s.song.id); }
+      this.startTimer = setTimeout(() => this.apply(), wait * 1000);
+      return;
+    }
     if (this.videoId !== s.song.youtubeId) {
       this.videoId = s.song.youtubeId;
-      const opts = { videoId: this.videoId, startSeconds: pos };
+      const opts = { videoId: this.videoId, startSeconds: s.paused ? pos : pos + this.lead };
       if (s.paused || !this.unlocked) p.cueVideoById(opts);
       else p.loadVideoById(opts);
       return;
@@ -143,6 +161,7 @@ export class YouTubePlayer {
   correct(force = false) {
     const s = this.state;
     if (!this.ready || !s?.song || s.paused || !this.unlocked) return;
+    if (untilStart(s, this.clock.now()) > 0) return;
     if (this.player.getPlayerState() !== PLAYING) {
       this.drift = null; // loading / buffering / ad
       // Stuck buffering (slow network after a seek): ask again for where the room is *now*.
@@ -172,6 +191,7 @@ export class YouTubePlayer {
 
   destroy() {
     clearInterval(this.timer);
+    clearTimeout(this.startTimer);
     try { this.player?.destroy(); } catch { /* already gone */ }
   }
 }
