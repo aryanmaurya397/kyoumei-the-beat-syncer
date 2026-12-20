@@ -3,6 +3,7 @@ import { io } from 'socket.io-client';
 import { navigate } from '../App.jsx';
 import { getAdminToken, setAdminToken } from '../identity.js';
 import Admin from './Admin.jsx';
+import SettingsButton from '../components/Settings.jsx';
 
 // /library: manage the default songs and playlists that every room can play.
 export default function LibraryPage() {
@@ -37,7 +38,10 @@ export default function LibraryPage() {
         <a className="logo" href="/" onClick={(e) => { e.preventDefault(); navigate('/'); }}
           style={{ color: 'var(--text)', textDecoration: 'none', fontSize: '1.4rem' }}>SyncRoom</a>
         <span className="muted">{lib.songs.length} songs · {lib.playlists.length} playlists · {Math.floor(minutes / 60)}h {minutes % 60}m</span>
-        <button className="small ghost" onClick={() => { localStorage.removeItem('syncroom:admin:global'); setAuthed(false); }}>Log out</button>
+        <div className="row">
+          <SettingsButton />
+          <button className="small ghost" onClick={() => { localStorage.removeItem('syncroom:admin:global'); setAuthed(false); }}>Log out</button>
+        </div>
       </header>
       <Admin code="global" title="Default library" library={lib} pickable={lib.songs} flash={flash} onChange={load}
         note="Every room can play these songs and playlists. For a big folder (1000+ songs) the import command on the server is faster than uploading." />

@@ -51,6 +51,18 @@ db.exec(`
   );
 `);
 
+// v3 migration: YouTube songs and cover art.
+{
+  const cols = db.prepare('PRAGMA table_info(songs)').all().map((c) => c.name);
+  if (!cols.includes('source')) db.exec(`ALTER TABLE songs ADD COLUMN source TEXT NOT NULL DEFAULT 'file'`);
+  if (!cols.includes('youtube_id')) db.exec('ALTER TABLE songs ADD COLUMN youtube_id TEXT');
+  if (!cols.includes('cover')) db.exec('ALTER TABLE songs ADD COLUMN cover TEXT');
+  db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS songs_youtube ON songs(room_code, youtube_id) WHERE youtube_id IS NOT NULL;
+    CREATE TABLE IF NOT EXISTS yt_cache (q TEXT PRIMARY KEY, results TEXT NOT NULL, at INTEGER NOT NULL);`);
+}
+export const COVERS_DIR = path.join(UPLOADS_DIR, 'covers');
+fs.mkdirSync(COVERS_DIR, { recursive: true });
+
 // The default library is a pseudo-room with code 'global' (never joinable: room codes are 6 digits).
 // Its admin token is the library password.
 export const GLOBAL = 'global';
@@ -77,11 +89,15 @@ const q = {
   upsertMember: db.prepare(`INSERT INTO members (room_code, client_id, name, role) VALUES (?, ?, ?, ?)
     ON CONFLICT(room_code, client_id) DO UPDATE SET name = excluded.name`),
   setRole: db.prepare('UPDATE members SET role = ? WHERE room_code = ? AND client_id = ?'),
-  songs: db.prepare(`SELECT id, title, artist, file, duration, room_code = 'global' AS global FROM songs WHERE room_code = ? ORDER BY id`),
-  globalSongs: db.prepare(`SELECT id, title, artist, file, duration, 1 AS global FROM songs WHERE room_code = 'global' ORDER BY artist COLLATE NOCASE, title COLLATE NOCASE`),
+  songs: db.prepare(`SELECT id, title, artist, file, duration, source, youtube_id AS youtubeId, cover IS NOT NULL AS hasCover, room_code = 'global' AS global FROM songs WHERE room_code = ? ORDER BY id`),
+  globalSongs: db.prepare(`SELECT id, title, artist, file, duration, source, youtube_id AS youtubeId, cover IS NOT NULL AS hasCover, 1 AS global FROM songs WHERE room_code = 'global' ORDER BY artist COLLATE NOCASE, title COLLATE NOCASE`),
   // A room can play its own songs and every default song.
-  song: db.prepare(`SELECT id, title, artist, file, duration, room_code = 'global' AS global FROM songs WHERE room_code IN (?, 'global') AND id = ?`),
-  insertSong: db.prepare('INSERT INTO songs (room_code, title, artist, file, duration, created_at) VALUES (?, ?, ?, ?, ?, ?)'),
+  song: db.prepare(`SELECT id, title, artist, file, duration, source, youtube_id AS youtubeId, cover IS NOT NULL AS hasCover, room_code = 'global' AS global FROM songs WHERE room_code IN (?, 'global') AND id = ?`),
+  insertSong: db.prepare('INSERT INTO songs (room_code, title, artist, file, duration, cover, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'),
+  ytSong: db.prepare(`SELECT id FROM songs WHERE room_code = ? AND youtube_id = ?`),
+  insertYt: db.prepare(`INSERT INTO songs (room_code, title, artist, file, duration, source, youtube_id, created_at) VALUES (?, ?, ?, '', ?, 'youtube', ?, ?)`),
+  setDuration: db.prepare('UPDATE songs SET duration = ? WHERE id = ? AND duration = 0'),
+  coverFile: db.prepare('SELECT cover FROM songs WHERE id = ?'),
   deleteSong: db.prepare('DELETE FROM songs WHERE room_code = ? AND id = ?'),
   playlists: db.prepare(`SELECT id, name, accent, room_code = 'global' AS global FROM playlists WHERE room_code = ? ORDER BY name COLLATE NOCASE`),
   playlist: db.prepare(`SELECT id, name, accent, room_code = 'global' AS global FROM playlists WHERE room_code IN (?, 'global') AND id = ?`),
@@ -102,14 +118,32 @@ export const getMember = (code, clientId) => q.member.get(code, clientId);
 export const upsertMember = (code, clientId, name) => q.upsertMember.run(code, clientId, name, 'listener');
 export const setMemberRole = (code, clientId, role) => q.setRole.run(role, code, clientId);
 
-const bool = (r) => r && { ...r, global: !!r.global };
+const bool = (r) => r && { ...r, global: !!r.global, ...('hasCover' in r ? { hasCover: !!r.hasCover } : {}) };
 export const getSong = (code, id) => bool(q.song.get(code, id));
 export const listSongs = (code) => q.songs.all(code).map(bool);
 // Everything a room can play: its own uploads first, then the default library.
 export const playableSongIds = (code) =>
   [...q.songs.all(code), ...(code === GLOBAL ? [] : q.globalSongs.all())].map((s) => s.id);
-export const addSong = (code, { title, artist, file, duration }) =>
-  Number(q.insertSong.run(code, title, artist ?? null, file, duration, Date.now()).lastInsertRowid);
+export const addSong = (code, { title, artist, file, duration, cover }) =>
+  Number(q.insertSong.run(code, title, artist ?? null, file, duration, cover ?? null, Date.now()).lastInsertRowid);
+export const coverFile = (id) => q.coverFile.get(id)?.cover;
+
+// A YouTube video becomes a normal song row (source='youtube'), so queues and playlists just work.
+// A room reuses a default-library copy of the same video if one exists.
+export function upsertYoutubeSong(code, { id, title, channel, duration }) {
+  const existing = (code !== GLOBAL && q.ytSong.get(GLOBAL, id)) || q.ytSong.get(code, id);
+  if (existing) return existing.id;
+  return Number(q.insertYt.run(code, String(title).slice(0, 200), channel ? String(channel).slice(0, 200) : null,
+    Number(duration) || 0, id, Date.now()).lastInsertRowid);
+}
+// YouTube links pasted without an API key have no duration until a client reports it.
+export const setSongDuration = (id, duration) => q.setDuration.run(duration, id).changes > 0;
+export const ytCacheGet = (key, maxAgeMs) => {
+  const r = db.prepare('SELECT results, at FROM yt_cache WHERE q = ?').get(key);
+  return r && Date.now() - r.at < maxAgeMs ? JSON.parse(r.results) : null;
+};
+export const ytCacheSet = (key, results) =>
+  db.prepare('INSERT OR REPLACE INTO yt_cache (q, results, at) VALUES (?, ?, ?)').run(key, JSON.stringify(results), Date.now());
 export const deleteSong = (code, id) => q.deleteSong.run(code, id).changes > 0;
 
 export const playlistSongIds = (playlistId) => q.playlistSongIds.all(playlistId).map((r) => r.song_id);

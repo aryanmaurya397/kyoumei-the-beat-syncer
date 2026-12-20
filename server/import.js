@@ -18,6 +18,21 @@ import { AUDIO_EXT, probe } from './upload.js';
 
 const args = process.argv.slice(2);
 
+if (args[0] === '--covers') {
+  // Backfill album art for songs added before covers were saved.
+  const rows = store.db.prepare(`SELECT id, file FROM songs WHERE source = 'file' AND cover IS NULL`).all();
+  const set = store.db.prepare('UPDATE songs SET cover = ? WHERE id = ?');
+  let found = 0;
+  for (const r of rows) {
+    try {
+      const info = await probe(path.join(store.UPLOADS_DIR, r.file), r.file);
+      if (info.cover) { set.run(info.cover, r.id); found++; }
+    } catch { /* unreadable file: skip */ }
+  }
+  console.log(`Checked ${rows.length} song(s), found cover art in ${found}.`);
+  process.exit(0);
+}
+
 if (args[0] === '--from-room') {
   const code = args[1];
   if (!/^\d{6}$/.test(code ?? '')) {

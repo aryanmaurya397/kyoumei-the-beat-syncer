@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { navigate } from '../App.jsx';
 import { getName, setName, setAdminToken } from '../identity.js';
+import SettingsButton from '../components/Settings.jsx';
 
 export default function Home() {
   const [name, setNameState] = useState(getName());
@@ -45,6 +46,7 @@ export default function Home() {
 
   return (
     <div className="home">
+      <div className="corner"><SettingsButton /></div>
       <div className="stack" style={{ width: 'min(400px, 100%)' }}>
         <div className="logo">SyncRoom</div>
         <p className="muted" style={{ textAlign: 'center', marginTop: 0 }}>

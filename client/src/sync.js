@@ -34,7 +34,8 @@ export function createClock(socket) {
 export function expectedPosition(state, now) {
   if (!state?.song) return 0;
   if (state.paused) return state.pausedPos;
-  return Math.min(Math.max(0, (now - state.startedAt) / 1000), state.song.duration);
+  // duration 0 = not known yet (YouTube link pasted without an API key)
+  return Math.min(Math.max(0, (now - state.startedAt) / 1000), state.song.duration || Infinity);
 }
 
 // A tiny silent WAV. Playing it inside a tap "unlocks" the <audio> element on iOS and Android,
@@ -125,7 +126,7 @@ export class SyncedPlayer {
     if (a.readyState < 1) return;
     const pos = expectedPosition(s, this.clock.now());
     a.playbackRate = 1;
-    if (s.paused || pos >= s.song.duration) {
+    if (s.paused || (s.song.duration && pos >= s.song.duration)) {
       a.pause();
       if (Math.abs(a.currentTime - pos) > 0.05) a.currentTime = pos;
       return;

@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseFile } from 'music-metadata';
 import * as store from './db.js';
+import { parseYoutubeId, resolve } from './youtube.js';
 
 export const AUDIO_EXT = new Set(['.mp3', '.m4a', '.aac', '.ogg', '.oga', '.opus', '.wav', '.flac', '.webm']);
 
@@ -27,7 +28,17 @@ export async function probe(filePath, originalName) {
     title: (meta.common.title || path.parse(originalName).name).slice(0, 200),
     artist: meta.common.artist?.slice(0, 200),
     duration,
+    cover: saveCover(meta.common.picture?.[0]),
   };
+}
+
+// Save embedded album art (used for the cover display and the "album colours" theme).
+function saveCover(pic) {
+  if (!pic?.data?.length || pic.data.length > 5 * 1024 * 1024) return undefined;
+  const ext = /png/i.test(pic.format) ? '.png' : /webp/i.test(pic.format) ? '.webp' : '.jpg';
+  const name = crypto.randomBytes(10).toString('hex') + ext;
+  fs.writeFileSync(path.join(store.COVERS_DIR, name), pic.data);
+  return name;
 }
 
 // Library (songs + playlists) routes. Every write needs the room's admin token.
@@ -59,13 +70,28 @@ export function libraryRouter(onLibraryChange) {
     res.json({ added, failed });
   });
 
+  // Add a YouTube video as a song (so it can go into playlists). Body: { youtube: "<link or id>" }
+  r.post('/youtube', async (req, res) => {
+    const id = parseYoutubeId(req.body?.youtube);
+    if (!id) return res.status(400).json({ error: 'Not a YouTube link' });
+    try {
+      const songId = store.upsertYoutubeSong(req.params.code, await resolve(id));
+      onLibraryChange(req.params.code);
+      res.json({ id: songId });
+    } catch (e) {
+      res.status(e.status === 404 ? 404 : 502).json({ error: e.message });
+    }
+  });
+
   r.delete('/songs/:id', (req, res) => {
     const { code } = req.params;
     const song = store.getSong(code, Number(req.params.id));
     // Rooms can see default songs, but only the library itself may delete them.
     if (!song || song.global !== (code === store.GLOBAL)) return res.status(404).json({ error: 'Song not found' });
+    const cover = store.coverFile(song.id);
     store.deleteSong(code, song.id);
-    fs.rm(path.join(store.UPLOADS_DIR, song.file), () => {});
+    if (song.file) fs.rm(path.join(store.UPLOADS_DIR, path.basename(song.file)), () => {});
+    if (cover) fs.rm(path.join(store.COVERS_DIR, path.basename(cover)), () => {});
     onLibraryChange(code, { deletedSongId: song.id });
     res.json({ ok: true });
   });

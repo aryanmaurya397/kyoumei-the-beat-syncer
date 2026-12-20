@@ -6,6 +6,7 @@ import path from 'node:path';
 import { Server } from 'socket.io';
 import * as store from './db.js';
 import { libraryRouter } from './upload.js';
+import { youtubeRouter, resolve as resolveYoutube, parseYoutubeId } from './youtube.js';
 
 const PORT = Number(process.env.PORT) || 3001;
 const CODE_RE = /^\d{6}$/;
@@ -71,7 +72,7 @@ function scheduleAutoNext(code) {
   clearTimeout(l.timer);
   l.timer = null;
   const song = currentSong(code, l);
-  if (!song || l.paused) return;
+  if (!song || l.paused || !song.duration) return; // YouTube link with unknown length: wait for a client to report it
   const remainingMs = (song.duration - positionOf(l)) * 1000;
   l.timer = setTimeout(() => {
     advance(code, +1, true);
@@ -80,6 +81,7 @@ function scheduleAutoNext(code) {
 }
 
 function startAt(l, index, pos = 0) {
+  if (index !== l.index) l.nextSlot = index + 1; // "Add to Up next" inserts here, in order
   l.index = index;
   l.paused = false;
   l.pausedPos = 0;
@@ -151,6 +153,15 @@ setInterval(() => {
   }
 }, 4000);
 
+app.use('/api/youtube', youtubeRouter());
+
+// Embedded album art, extracted at upload/import time.
+app.get('/api/cover/:id', (req, res) => {
+  const file = store.coverFile(Number(req.params.id));
+  if (!file) return res.sendStatus(404);
+  res.set('Cache-Control', 'public, max-age=2592000, immutable').sendFile(path.join(store.COVERS_DIR, file));
+});
+
 // Audio files. express.static supports Range requests, which seeking needs.
 app.use('/media', express.static(store.UPLOADS_DIR, { maxAge: '30d', immutable: true }));
 
@@ -213,13 +224,61 @@ io.on('connection', (socket) => {
 
   socket.on('state:get', (...args) => socket.data.code && reply(args.at(-1), publicState(socket.data.code)));
 
-  socket.on('control', ({ action, songId, playlistId, pos } = {}, ack) => {
+  // A YouTube song (by id or link) becomes a song row in this room. Title etc. come from YouTube, not the client.
+  async function youtubeSongId(code, youtube) {
+    const id = parseYoutubeId(youtube);
+    if (!id) throw new Error('Not a YouTube link');
+    const info = await resolveYoutube(id);
+    const songId = store.upsertYoutubeSong(code, info);
+    io.to(code).emit('library', store.getLibrary(code));
+    return songId;
+  }
+
+  socket.on('control', async ({ action, songId, playlistId, pos, youtube } = {}, ack) => {
     if (!canControl(socket)) return reply(ack, { ok: false, error: 'The admin has not given you control' });
     const { code } = socket.data;
     const l = getLive(code);
+
+    if (youtube != null && (action === 'play' || action === 'enqueue')) {
+      try {
+        songId = await youtubeSongId(code, youtube);
+      } catch (e) {
+        return reply(ack, { ok: false, error: e.message });
+      }
+      if (action === 'play') action = 'playNow';
+    }
     const song = currentSong(code, l);
+    const dur = song?.duration || Infinity;
 
     switch (action) {
+      case 'playNow': {
+        // Play this song right away without losing the current queue: it goes in after the current song.
+        const id = Number(songId);
+        if (!store.getSong(code, id)) return reply(ack, { ok: false, error: 'Song not found' });
+        if (l.index < 0 || !l.queue.length) {
+          l.queue = [id];
+          l.playlistId = null;
+          startAt(l, 0);
+        } else {
+          l.queue.splice(l.index + 1, 0, id);
+          startAt(l, l.index + 1);
+        }
+        break;
+      }
+      case 'enqueue': {
+        const id = Number(songId);
+        if (!store.getSong(code, id)) return reply(ack, { ok: false, error: 'Song not found' });
+        if (l.index < 0 || !l.queue.length) {
+          l.queue = [id];
+          l.playlistId = null;
+          startAt(l, 0);
+          break;
+        }
+        const slot = Math.min(Math.max(l.nextSlot ?? l.index + 1, l.index + 1), l.queue.length);
+        l.queue.splice(slot, 0, id);
+        l.nextSlot = slot + 1;
+        break;
+      }
       case 'play': {
         // Play a song: the queue becomes the playlist it was picked from, or the whole library.
         const pl = playlistId != null ? store.getPlaylist(code, Number(playlistId)) : null;
@@ -233,7 +292,7 @@ io.on('connection', (socket) => {
       }
       case 'pause':
         if (!song || l.paused) break;
-        l.pausedPos = Math.min(positionOf(l), song.duration);
+        l.pausedPos = Math.min(positionOf(l), dur);
         l.paused = true;
         break;
       case 'resume':
@@ -248,7 +307,7 @@ io.on('connection', (socket) => {
         break;
       case 'seek': {
         if (!song) break;
-        const p = Math.max(0, Math.min(Number(pos) || 0, song.duration - 0.5));
+        const p = Math.max(0, Math.min(Number(pos) || 0, dur - 0.5));
         if (l.paused) l.pausedPos = p;
         else l.startedAt = Date.now() - p * 1000;
         break;
@@ -264,6 +323,33 @@ io.on('connection', (socket) => {
     }
     broadcastState(code);
     reply(ack, { ok: true });
+  });
+
+  // A client's YouTube player knows the real length of a pasted link; the first report fills it in.
+  socket.on('song:duration', ({ songId, duration } = {}) => {
+    const { code } = socket.data;
+    const d = Number(duration);
+    if (!code || !(d > 0 && d < 36000)) return;
+    if (store.setSongDuration(Number(songId), d)) {
+      io.to(code).emit('library', store.getLibrary(code));
+      if (currentSong(code, getLive(code))?.id === Number(songId)) broadcastState(code);
+    }
+  });
+
+  // The embed refused to play (blocked by the uploader, removed…): skip it for everyone.
+  socket.on('song:unplayable', ({ songId } = {}) => {
+    const { code } = socket.data;
+    const l = code && live.get(code);
+    if (!l || l.queue[l.index] !== Number(songId)) return;
+    io.to(code).emit('notice', `Skipped “${currentSong(code, l)?.title}”: YouTube won't let it play here`);
+    l.queue.splice(l.index, 1);
+    if (!l.queue.length) { l.index = -1; l.paused = true; }
+    else {
+      const i = l.index % l.queue.length;
+      l.index = -1; // force startAt to treat it as a new song
+      startAt(l, i);
+    }
+    broadcastState(code);
   });
 
   // ----- Admin-only -----

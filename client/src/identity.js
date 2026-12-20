@@ -16,3 +16,15 @@ export const fmt = (sec) => {
   sec = Math.max(0, Math.floor(sec || 0));
   return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
 };
+
+// Cover image for a song: YouTube thumbnail (proxied), embedded album art, or none.
+export const coverUrl = (song) =>
+  !song ? null
+    : song.source === 'youtube' ? `/api/youtube/thumb/${song.youtubeId}`
+      : song.hasCover ? `/api/cover/${song.id}` : null;
+
+// Word search over title + artist ("arijit tum" matches "Tum Hi Ho – Arijit Singh").
+export const matches = (q) => {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  return (s) => words.every((w) => s.title.toLowerCase().includes(w) || (s.artist ?? '').toLowerCase().includes(w));
+};

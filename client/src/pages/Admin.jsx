@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
-import { fmt, getAdminToken } from '../identity.js';
+import { fmt, getAdminToken, matches } from '../identity.js';
+import YouTubeSearch from '../components/YouTubeSearch.jsx';
 
 // Upload songs, build playlists, delete songs. Used for one room (code = 6 digits)
 // and for the default library (code = 'global').
@@ -9,10 +10,6 @@ const BATCH_BYTES = 80 * 1024 * 1024; // Cloudflare rejects requests over 100 MB
 const BATCH_FILES = 25;
 const PAGE = 100;
 
-const matches = (q) => {
-  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-  return (s) => words.every((w) => s.title.toLowerCase().includes(w) || (s.artist ?? '').toLowerCase().includes(w));
-};
 
 function sendBatch(code, token, files, onBytes) {
   return new Promise((resolve, reject) => {
@@ -104,6 +101,15 @@ export default function Admin({ code, title, note, library, pickable, flash, onC
     if (r) { setNewName(''); setEditing(r.id); }
   }
 
+  // YouTube video -> song in this library (and straight into the playlist being edited, if any).
+  async function addYoutube(r) {
+    const res = await api('POST', '/youtube', { youtube: r.id });
+    if (!res) return;
+    const pl = library.playlists.find((p) => p.id === editing);
+    if (pl && !pl.songIds.includes(res.id)) await setPlaylistSongs(pl, [...pl.songIds, res.id]);
+    flash(pl ? `Added to “${pl.name}”: ${r.title}` : `Added: ${r.title}`);
+  }
+
   const editingPl = library.playlists.find((p) => p.id === editing);
   const pickableById = useMemo(() => new Map(pickable.map((s) => [s.id, s])), [pickable]);
   const setPlaylistSongs = (pl, ids) => api('PATCH', `/playlists/${pl.id}`, { songIds: ids });
@@ -153,6 +159,13 @@ export default function Admin({ code, title, note, library, pickable, flash, onC
           </div>
         )}
       </div>
+
+      <details className="yt-add">
+        <summary><strong>Add from YouTube</strong> <span className="muted">· {editingPl ? `goes into “${editingPl.name}”` : 'pick a playlist below with Edit to add straight into it'}</span></summary>
+        <div style={{ marginTop: '.6rem' }}>
+          <YouTubeSearch onAdd={addYoutube} addLabel={editingPl ? '+ Playlist' : '+ Add'} />
+        </div>
+      </details>
 
       <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))' }}>
         {/* Playlists */}
