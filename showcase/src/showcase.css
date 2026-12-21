@@ -21,3 +21,4 @@
   .sc-hero { grid-template-columns: 1fr; padding-top: 4rem; }
   .sc-planet { width: min(78vw, 340px); margin: 0 auto; }
 }
+.sc-video { display: block; width: 100%; height: auto; border-radius: 18px; border: 1px solid var(--line); margin-bottom: 4rem; background: #000; }

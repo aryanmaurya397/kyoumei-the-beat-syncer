@@ -10,7 +10,7 @@ const WORDS = ['TOGETHER', 'IN SYNC', 'OUT LOUD', 'ANYWHERE', 'AS ONE'];
 const SHOTS = [
   ['01-home', 'Start or join', 'Create a room, or type a friend’s 6-digit code. Drag the line to switch between day and night.'],
   ['02a-room-light', 'One room', 'Everyone hears the same song at the same moment. The host can hand playback to a DJ or to the whole room.'],
-  ['04-library', 'A shared library', 'Search every song anyone has added and play it, alone or with the room.'],
+  ['04-library', 'A shared library', 'Search every song anyone has added and press play. It works as a normal music player, no room needed.'],
   ['05-add-songs', 'Add your own songs', 'A name and a PIN is all it takes. Only the person who added a song can edit it.'],
   ['06-up-next', 'Up next', 'Line up songs without interrupting the one that’s playing.'],
   ['07-youtube-link', 'Paste a YouTube link', 'For a song the library doesn’t have yet.'],
@@ -39,6 +39,8 @@ export default function App() {
       </header>
 
       <main className="wrap">
+        <video className="sc-video" src="/demo.mp4" poster="/demo-poster.webp" width="1920" height="1080" controls playsInline preload="none"
+          aria-label="Two-minute tour of Kyoumei with background music" />
         <div className="sc-shots">
           {SHOTS.map(([id, title, text]) => (
             <figure key={id}>
@@ -73,7 +75,7 @@ export default function App() {
           <p>If you’ve worked on storage, streaming or music licensing, I’d like to hear how you’d do it.</p>
           {LINKEDIN && <a className="sc-btn" href={LINKEDIN}>Tell me on LinkedIn</a>}
         </section>
-        <p className="muted sc-foot">Screens show demo songs with made-up titles. Big Buck Bunny is by the Blender Foundation, CC BY 3.0.</p>
+        <p className="muted sc-foot">The screenshots show demo songs with made-up titles. Big Buck Bunny is by the Blender Foundation, CC BY 3.0.</p>
       </main>
     </>
   );
