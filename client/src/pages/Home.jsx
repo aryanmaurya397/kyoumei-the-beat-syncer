@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { io } from 'socket.io-client';
 import { navigate } from '../App.jsx';
 import { getName, setName, setAdminToken } from '../identity.js';
 import SettingsButton from '../components/Settings.jsx';
@@ -6,6 +7,8 @@ import Scene from '../components/Scene.jsx';
 import BeforeAfter from '../components/BeforeAfter.jsx';
 import DitherPlanet from '../components/DitherPlanet.jsx';
 import SplitFlap from '../components/SplitFlap.jsx';
+import SongLibrary from '../components/SongLibrary.jsx';
+import SoloPlayer, { useSolo } from '../components/SoloPlayer.jsx';
 import { melt } from '../liquid.js';
 
 // A name needs at least one letter: an all-digit "name" is usually a room code typed in the wrong box.
@@ -20,6 +23,26 @@ export default function Home() {
   const [busy, setBusy] = useState(false);
   const [word, setWord] = useState(0);
   const [boom, setBoom] = useState(0);
+
+  const [songs, setSongs] = useState([]);
+  const [toast, setToast] = useState('');
+  const toastTimer = useRef();
+  const flash = useCallback((m) => {
+    setToast(m);
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(''), 3500);
+  }, []);
+  const solo = useSolo(flash);
+
+  // The shared library, refreshed whenever anyone adds or edits a song.
+  useEffect(() => {
+    const load = () => fetch('/api/library').then((r) => r.json()).then((l) => setSongs(l.songs.filter((s) => s.source === 'file'))).catch(() => {});
+    const s = io({ transports: ['websocket', 'polling'] });
+    s.on('connect', load);
+    s.on('globalLibrary', load);
+    load();
+    return () => s.disconnect();
+  }, []);
 
   // Split-flap headline cycles every 3 s.
   useEffect(() => {
@@ -76,6 +99,7 @@ export default function Home() {
   }
 
   return (
+    <>
     <div className="hero">
       <BeforeAfter
         day={<>
@@ -112,8 +136,19 @@ export default function Home() {
           />
           <button type="submit" disabled={busy || code.length !== 6}>Join room</button>
         </form>
+        <a className="card" href="#library" style={{ color: 'var(--text)', textDecoration: 'none' }}>Search and play {songs.length} songs ↓</a>
         {error && <div className="error hero-error">{error}</div>}
       </div>
     </div>
+    <main className="wrap home-lib" id="library">
+      <section className="card stack">
+        <h2 style={{ margin: 0 }}>All songs</h2>
+        <SongLibrary songs={songs} currentId={solo.song?.id} flash={flash}
+          onPlay={(s, list) => solo.playAt(list, list.indexOf(s))} />
+      </section>
+    </main>
+    <SoloPlayer solo={solo} />
+    {toast && <div className="toast">{toast}</div>}
+    </>
   );
 }

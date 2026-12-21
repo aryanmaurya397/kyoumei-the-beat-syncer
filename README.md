@@ -19,7 +19,12 @@ estimates its clock offset from the server (lowest-RTT of several pings), comput
 0.97/1.03 for small drift, seek above 300 ms). The server's own timer moves to the
 next song, so everyone advances together.
 
+## Song library
+Every uploaded song goes into one shared library, playable on the home page and in every room.
+Uploading needs a name + PIN; only the uploader can edit or delete a song. The library password
+(`data/library-password.txt`, used on `/library`) can manage all of them. Tests: `npm test`.
+
 ## Roles
-- **admin**: the device that created the room (token kept in localStorage). Uploads, playlists, roles, kick.
+- **admin**: the device that created the room (token kept in localStorage). Playlists, roles, kick.
 - **dj**: can play/pause/seek/skip.
 - **listener**: listens only. The admin can also tick "Let everyone control playback".

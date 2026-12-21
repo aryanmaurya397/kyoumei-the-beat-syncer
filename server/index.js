@@ -5,9 +5,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Server } from 'socket.io';
 import sharp from 'sharp';
-import { ensureStream, hasStream, streamAll, streamPath } from './stream.js';
+import { hasStream, streamAll, streamPath } from './stream.js';
 import * as store from './db.js';
 import { libraryRouter } from './upload.js';
+import { songsRouter } from './songs.js';
 import { youtubeRouter, resolve as resolveYoutube, parseYoutubeId } from './youtube.js';
 
 const PORT = Number(process.env.PORT) || 3001;
@@ -156,21 +157,22 @@ app.post('/api/library/login', async (req, res) => {
   res.status(ok ? 200 : 403).json({ ok });
 });
 
-app.use(
-  '/api/rooms/:code',
-  libraryRouter((code, { deletedSongId } = {}) => {
-    streamAll(); // light copies for anything new
-    if (code === store.GLOBAL) io.emit('globalLibrary');
-    else io.to(code).emit('library', store.getLibrary(code));
-    // If the song that was deleted is playing somewhere, skip ahead there.
-    for (const [roomCode, l] of live) {
-      if (deletedSongId && l.queue[l.index] === deletedSongId && (code === store.GLOBAL || code === roomCode)) {
-        advance(roomCode, +1, true);
-        broadcastState(roomCode);
-      }
+function onLibraryChange(code, { deletedSongId, editedSongId } = {}) {
+  streamAll(); // light copies for anything new
+  if (code === store.GLOBAL) io.emit('globalLibrary');
+  else io.to(code).emit('library', store.getLibrary(code));
+  // If the song that was deleted is playing somewhere, skip ahead there.
+  for (const [roomCode, l] of live) {
+    if (deletedSongId && l.queue[l.index] === deletedSongId && (code === store.GLOBAL || code === roomCode)) {
+      advance(roomCode, +1, true);
+      broadcastState(roomCode);
+    } else if (editedSongId && l.queue[l.index] === editedSongId) {
+      io.to(roomCode).emit('state', publicState(roomCode)); // new title, same timing
     }
-  }),
-);
+  }
+}
+app.use('/api/rooms/:code', libraryRouter(onLibraryChange));
+app.use('/api', songsRouter(onLibraryChange));
 
 // `npm run import` writes to the database from another process. PRAGMA data_version changes
 // when that happens, so poll it and tell every client to refetch the default library.
@@ -239,7 +241,7 @@ function id3Size(file) {
 
 app.get('/media/:file', (req, res, next) => {
   const name = path.basename(req.params.file);
-  if (!name.endsWith('.mp3')) return next();
+  if (!name.endsWith('.mp3') && !hasStream(name)) return next();
   // Light 128 kbps copy if it exists (see stream.js), else the original minus its tag.
   const full = hasStream(name) ? streamPath(name) : path.join(store.UPLOADS_DIR, name);
   let st;

@@ -10,14 +10,10 @@ import { removeStream } from './stream.js';
 
 export const AUDIO_EXT = new Set(['.mp3', '.m4a', '.aac', '.ogg', '.oga', '.opus', '.wav', '.flac', '.webm']);
 
-const upload = multer({
-  storage: multer.diskStorage({
-    destination: store.UPLOADS_DIR,
-    filename: (_req, file, cb) =>
-      cb(null, crypto.randomBytes(12).toString('hex') + path.extname(file.originalname).toLowerCase()),
-  }),
-  limits: { fileSize: 60 * 1024 * 1024, files: 100 },
-  fileFilter: (_req, file, cb) => cb(null, AUDIO_EXT.has(path.extname(file.originalname).toLowerCase())),
+export const uploadStorage = multer.diskStorage({
+  destination: store.UPLOADS_DIR,
+  filename: (_req, file, cb) =>
+    cb(null, crypto.randomBytes(12).toString('hex') + path.extname(file.originalname).toLowerCase()),
 });
 
 // Read title/artist/duration from an audio file. Throws if it isn't playable audio.
@@ -42,7 +38,8 @@ function saveCover(pic) {
   return name;
 }
 
-// Library (songs + playlists) routes. Every write needs the room's admin token.
+// Playlists, plus YouTube links and older songs that belong to a room. File uploads: songs.js.
+// Every write needs the room's admin token.
 export function libraryRouter(onLibraryChange) {
   const r = express.Router({ mergeParams: true });
 
@@ -51,24 +48,6 @@ export function libraryRouter(onLibraryChange) {
     if (!room) return res.status(404).json({ error: 'Room not found' });
     if (req.get('x-admin-token') !== room.admin_token) return res.status(403).json({ error: 'Admin only' });
     next();
-  });
-
-  r.post('/songs', upload.array('files'), async (req, res) => {
-    const { code } = req.params;
-    const added = [];
-    const failed = [];
-    for (const f of req.files ?? []) {
-      try {
-        const info = await probe(f.path, f.originalname);
-        const id = store.addSong(code, { ...info, file: f.filename });
-        added.push(id);
-      } catch (e) {
-        fs.rm(f.path, () => {});
-        failed.push({ name: f.originalname, error: e.message });
-      }
-    }
-    if (added.length) onLibraryChange(code);
-    res.json({ added, failed });
   });
 
   // Add a YouTube video as a song (so it can go into playlists). Body: { youtube: "<link or id>" }

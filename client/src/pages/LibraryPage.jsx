@@ -3,6 +3,7 @@ import { io } from 'socket.io-client';
 import { navigate } from '../App.jsx';
 import { getAdminToken, setAdminToken } from '../identity.js';
 import Admin from './Admin.jsx';
+import SongLibrary from '../components/SongLibrary.jsx';
 import SettingsButton from '../components/Settings.jsx';
 import Scene from '../components/Scene.jsx';
 
@@ -45,8 +46,13 @@ export default function LibraryPage() {
           <button className="small ghost" onClick={() => { localStorage.removeItem('syncroom:admin:global'); setAuthed(false); }}>Log out</button>
         </div>
       </header>
-      <Admin code="global" title="Default library" library={lib} pickable={lib.songs} flash={flash} onChange={load}
-        note="Every room can play these songs and playlists. For a big folder (1000+ songs) the import command on the server is faster than uploading." />
+      <section className="card stack">
+        <h2 style={{ margin: 0 }}>All songs</h2>
+        <div className="muted">With the library password you can edit or delete anyone’s songs.</div>
+        <SongLibrary songs={lib.songs} flash={flash} />
+      </section>
+      <Admin code="global" title="Shared playlists" library={lib} pickable={lib.songs} flash={flash} onChange={load}
+        note="Every room can play these playlists." />
       <section className="card stack">
         <h2 style={{ margin: 0 }}>Bulk import from a folder</h2>
         <div className="muted">Run this on the computer that hosts SyncRoom. Each subfolder becomes a playlist, re-running skips songs already imported, and rooms pick up the new songs within seconds.</div>

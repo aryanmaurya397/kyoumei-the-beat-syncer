@@ -15,6 +15,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import * as store from './db.js';
 import { AUDIO_EXT, probe } from './upload.js';
+import { hashFile } from './songs.js';
 
 const args = process.argv.slice(2);
 
@@ -85,11 +86,15 @@ for (const src of files) {
     skipped++;
   } else {
     try {
-      const info = await probe(src, path.basename(src));
-      const file = placeFile(src);
-      songId = store.addSong(store.GLOBAL, { ...info, file });
+      const hash = await hashFile(src);
+      songId = store.songByHash(hash)?.id;
+      if (songId) skipped++;
+      else {
+        const info = await probe(src, path.basename(src));
+        songId = store.addSong(store.GLOBAL, { ...info, file: placeFile(src), hash });
+        added++;
+      }
       store.markImported(src, songId);
-      added++;
     } catch (e) {
       failed++;
       console.warn(`  skip ${rel}: ${e.message}`);

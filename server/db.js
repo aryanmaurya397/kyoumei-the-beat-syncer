@@ -60,6 +60,28 @@ db.exec(`
   db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS songs_youtube ON songs(room_code, youtube_id) WHERE youtube_id IS NOT NULL;
     CREATE TABLE IF NOT EXISTS yt_cache (q TEXT PRIMARY KEY, results TEXT NOT NULL, at INTEGER NOT NULL);`);
 }
+// v4 migration: accounts (name + PIN) and song ownership.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    name_key TEXT NOT NULL UNIQUE, -- lowercased by JS: SQLite's NOCASE only covers ASCII
+    pin_hash TEXT NOT NULL,
+    salt TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS sessions (
+    token_hash TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL
+  );
+`);
+{
+  const cols = db.prepare('PRAGMA table_info(songs)').all().map((c) => c.name);
+  if (!cols.includes('owner_id')) db.exec('ALTER TABLE songs ADD COLUMN owner_id INTEGER REFERENCES users(id) ON DELETE SET NULL');
+  if (!cols.includes('hash')) db.exec('ALTER TABLE songs ADD COLUMN hash TEXT');
+  db.exec('CREATE INDEX IF NOT EXISTS songs_hash ON songs(hash)');
+}
 export const COVERS_DIR = path.join(UPLOADS_DIR, 'covers');
 fs.mkdirSync(COVERS_DIR, { recursive: true });
 
@@ -89,11 +111,11 @@ const q = {
   upsertMember: db.prepare(`INSERT INTO members (room_code, client_id, name, role) VALUES (?, ?, ?, ?)
     ON CONFLICT(room_code, client_id) DO UPDATE SET name = excluded.name`),
   setRole: db.prepare('UPDATE members SET role = ? WHERE room_code = ? AND client_id = ?'),
-  songs: db.prepare(`SELECT id, title, artist, file, duration, source, youtube_id AS youtubeId, cover IS NOT NULL AS hasCover, room_code = 'global' AS global FROM songs WHERE room_code = ? ORDER BY id`),
-  globalSongs: db.prepare(`SELECT id, title, artist, file, duration, source, youtube_id AS youtubeId, cover IS NOT NULL AS hasCover, 1 AS global FROM songs WHERE room_code = 'global' ORDER BY artist COLLATE NOCASE, title COLLATE NOCASE`),
+  songs: db.prepare(`SELECT id, title, artist, file, duration, source, youtube_id AS youtubeId, cover IS NOT NULL AS hasCover, owner_id AS ownerId, (SELECT name FROM users WHERE users.id = owner_id) AS ownerName, room_code = 'global' AS global FROM songs WHERE room_code = ? ORDER BY id`),
+  globalSongs: db.prepare(`SELECT id, title, artist, file, duration, source, youtube_id AS youtubeId, cover IS NOT NULL AS hasCover, owner_id AS ownerId, (SELECT name FROM users WHERE users.id = owner_id) AS ownerName, 1 AS global FROM songs WHERE room_code = 'global' ORDER BY artist COLLATE NOCASE, title COLLATE NOCASE`),
   // A room can play its own songs and every default song.
-  song: db.prepare(`SELECT id, title, artist, file, duration, source, youtube_id AS youtubeId, cover IS NOT NULL AS hasCover, room_code = 'global' AS global FROM songs WHERE room_code IN (?, 'global') AND id = ?`),
-  insertSong: db.prepare('INSERT INTO songs (room_code, title, artist, file, duration, cover, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'),
+  song: db.prepare(`SELECT id, title, artist, file, duration, source, youtube_id AS youtubeId, cover IS NOT NULL AS hasCover, owner_id AS ownerId, (SELECT name FROM users WHERE users.id = owner_id) AS ownerName, room_code = 'global' AS global FROM songs WHERE room_code IN (?, 'global') AND id = ?`),
+  insertSong: db.prepare('INSERT INTO songs (room_code, title, artist, file, duration, cover, hash, owner_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'),
   ytSong: db.prepare(`SELECT id FROM songs WHERE room_code = ? AND youtube_id = ?`),
   insertYt: db.prepare(`INSERT INTO songs (room_code, title, artist, file, duration, source, youtube_id, created_at) VALUES (?, ?, ?, '', ?, 'youtube', ?, ?)`),
   setDuration: db.prepare('UPDATE songs SET duration = ? WHERE id = ? AND duration = 0'),
@@ -114,6 +136,20 @@ export const getRoom = (code) => q.room.get(code);
 export const createRoom = (code, token) => q.insertRoom.run(code, token, Date.now());
 export const setOpenControl = (code, open) => q.setOpen.run(open ? 1 : 0, code);
 
+const nameKey = (name) => name.trim().toLowerCase();
+export const userByName = (name) => db.prepare('SELECT * FROM users WHERE name_key = ?').get(nameKey(name));
+export const createUser = (name, pinHash, salt) => {
+  const id = db.prepare('INSERT INTO users (name, name_key, pin_hash, salt, created_at) VALUES (?, ?, ?, ?, ?)')
+    .run(name, nameKey(name), pinHash, salt, Date.now()).lastInsertRowid;
+  return { id: Number(id), name };
+};
+export const createSession = (tokenHash, userId) =>
+  db.prepare('INSERT INTO sessions (token_hash, user_id, created_at) VALUES (?, ?, ?)').run(tokenHash, userId, Date.now());
+export const userByToken = (tokenHash) =>
+  db.prepare('SELECT u.id, u.name FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?').get(tokenHash);
+export const songByHash = (hash) => db.prepare(`SELECT id FROM songs WHERE hash = ? AND room_code = 'global'`).get(hash);
+export const updateSong = (id, title, artist) => db.prepare('UPDATE songs SET title = ?, artist = ? WHERE id = ?').run(title, artist, id);
+
 export const getMember = (code, clientId) => q.member.get(code, clientId);
 export const upsertMember = (code, clientId, name) => q.upsertMember.run(code, clientId, name, 'listener');
 export const setMemberRole = (code, clientId, role) => q.setRole.run(role, code, clientId);
@@ -124,8 +160,8 @@ export const listSongs = (code) => q.songs.all(code).map(bool);
 // Everything a room can play: its own uploads first, then the default library.
 export const playableSongIds = (code) =>
   [...q.songs.all(code), ...(code === GLOBAL ? [] : q.globalSongs.all())].map((s) => s.id);
-export const addSong = (code, { title, artist, file, duration, cover }) =>
-  Number(q.insertSong.run(code, title, artist ?? null, file, duration, cover ?? null, Date.now()).lastInsertRowid);
+export const addSong = (code, { title, artist, file, duration, cover, hash, ownerId }) =>
+  Number(q.insertSong.run(code, title, artist ?? null, file, duration, cover ?? null, hash ?? null, ownerId ?? null, Date.now()).lastInsertRowid);
 export const coverFile = (id) => q.coverFile.get(id)?.cover;
 
 // A YouTube video becomes a normal song row (source='youtube'), so queues and playlists just work.

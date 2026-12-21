@@ -1,17 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { fmt } from '../identity.js';
 
-// Search YouTube (needs the server's API key) or paste a link (always works).
+// Paste a YouTube link to play a song the library doesn't have.
 export default function YouTubeSearch({ canControl, control, flash, onAdd, addLabel }) {
   const [q, setQ] = useState('');
   const [results, setResults] = useState([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [keyed, setKeyed] = useState(null);
-
-  useEffect(() => {
-    fetch('/api/youtube/status').then((r) => r.json()).then((d) => setKeyed(d.search)).catch(() => setKeyed(false));
-  }, []);
 
   const run = useCallback(async (text) => {
     const query = text.trim();
@@ -26,13 +21,13 @@ export default function YouTubeSearch({ canControl, control, flash, onAdd, addLa
       if (!d.results.length) setError('Nothing found');
     } catch (e) {
       setResults([]);
-      setError(e.message || 'Search failed');
+      setError(e.message || 'Could not open that link');
     } finally {
       setBusy(false);
     }
   }, []);
 
-  // A pasted link resolves immediately; words wait for Enter (each search uses API quota).
+  // A pasted link resolves immediately.
   const isLink = /youtu\.?be|^[\w-]{11}$/.test(q.trim());
   useEffect(() => {
     if (!isLink) return;
@@ -44,14 +39,9 @@ export default function YouTubeSearch({ canControl, control, flash, onAdd, addLa
     <div className="stack">
       <form className="row" onSubmit={(e) => { e.preventDefault(); run(q); }}>
         <input className="grow" type="search" value={q} onChange={(e) => setQ(e.target.value)}
-          placeholder={keyed === false ? 'Paste a YouTube link…' : 'Search YouTube or paste a link…'} />
-        <button disabled={busy || !q.trim()}>{busy ? '…' : 'Search'}</button>
+          placeholder="Paste a YouTube link…" aria-label="YouTube link" />
+        <button disabled={busy || !q.trim()}>{busy ? '…' : 'Find'}</button>
       </form>
-      {keyed === false && !results.length && !error && (
-        <p className="muted" style={{ margin: 0 }}>
-          Paste any YouTube link to play it. Word search turns on once the server has a YouTube API key.
-        </p>
-      )}
       {error && <p className="error" style={{ margin: 0 }}>{error}</p>}
       <ul className="list">
         {results.map((r) => (

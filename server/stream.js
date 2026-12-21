@@ -21,6 +21,7 @@ export const hasStream = (file) => fs.existsSync(streamPath(file));
 
 // Already light enough? (e.g. a 128 kbps upload) then keep serving the original.
 function worthIt(file, duration) {
+  if (!/\.(mp3|m4a|aac)$/i.test(file)) return true; // iPhones can't play some of the others
   try {
     const kbps = (fs.statSync(path.join(store.UPLOADS_DIR, file)).size * 8) / 1000 / duration;
     return kbps > KBPS * 1.3;

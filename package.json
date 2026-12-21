@@ -6,6 +6,7 @@
     "dev:server": "node --watch server/index.js",
     "dev:client": "npm --prefix client run dev",
     "build": "npm --prefix client run build",
+    "test": "node --test test/*.test.js",
     "start": "NODE_ENV=production node --env-file-if-exists=.env server/index.js",
     "import": "node --env-file-if-exists=.env server/import.js"
   },

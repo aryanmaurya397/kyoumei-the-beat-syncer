@@ -1,42 +1,15 @@
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { fmt, getAdminToken, matches } from '../identity.js';
 import YouTubeSearch from '../components/YouTubeSearch.jsx';
 
-// Upload songs, build playlists, delete songs. Used for one room (code = 6 digits)
-// and for the default library (code = 'global').
+// Playlists and YouTube links. Used for one room (code = 6 digits)
+// and for the shared library (code = 'global'). Song uploads: components/SongLibrary.jsx.
 //   library  – what this admin owns (songs + playlists)
-//   pickable – songs that can be put in a playlist (room: own + default songs)
-const BATCH_BYTES = 80 * 1024 * 1024; // Cloudflare rejects requests over 100 MB
-const BATCH_FILES = 25;
+//   pickable – songs that can be put in a playlist (room: own + shared songs)
 const PAGE = 100;
-
-
-function sendBatch(code, token, files, onBytes) {
-  return new Promise((resolve, reject) => {
-    const fd = new FormData();
-    files.forEach((f) => fd.append('files', f));
-    const xhr = new XMLHttpRequest();
-    xhr.open('POST', `/api/rooms/${code}/songs`);
-    xhr.setRequestHeader('x-admin-token', token);
-    xhr.upload.onprogress = (e) => onBytes(e.loaded);
-    xhr.onload = () => {
-      try {
-        if (xhr.status !== 200) throw new Error();
-        resolve(JSON.parse(xhr.responseText));
-      } catch {
-        reject(new Error(xhr.status === 413 ? 'Batch too large' : 'Upload failed'));
-      }
-    };
-    xhr.onerror = () => reject(new Error('Upload failed'));
-    xhr.send(fd);
-  });
-}
 
 export default function Admin({ code, title, note, library, pickable, flash, onChange }) {
   const token = getAdminToken(code);
-  const fileRef = useRef(null);
-  const [progress, setProgress] = useState(null); // { pct, done, total }
-  const [over, setOver] = useState(false);
   const [newName, setNewName] = useState('');
   const [editing, setEditing] = useState(null);
   const [songQuery, setSongQuery] = useState('');
@@ -53,46 +26,6 @@ export default function Admin({ code, title, note, library, pickable, flash, onC
     else onChange?.();
     return res.ok ? data : null;
   };
-
-  async function upload(fileList) {
-    const files = [...fileList].filter((f) => /\.(mp3|m4a|aac|ogg|oga|opus|wav|flac|webm)$/i.test(f.name));
-    if (!files.length) return flash('No audio files selected');
-    // Split into batches so a big selection (hundreds of songs) uploads in pieces.
-    const batches = [];
-    let cur = [], size = 0;
-    for (const f of files) {
-      if (cur.length && (size + f.size > BATCH_BYTES || cur.length >= BATCH_FILES)) {
-        batches.push(cur);
-        cur = [];
-        size = 0;
-      }
-      cur.push(f);
-      size += f.size;
-    }
-    if (cur.length) batches.push(cur);
-
-    const totalBytes = files.reduce((a, f) => a + f.size, 0);
-    let sentBytes = 0, added = 0, failed = 0, done = 0;
-    setProgress({ pct: 0, done: 0, total: files.length });
-    for (const batch of batches) {
-      const batchBytes = batch.reduce((a, f) => a + f.size, 0);
-      try {
-        const r = await sendBatch(code, token, batch, (loaded) =>
-          setProgress({ pct: Math.round(((sentBytes + loaded) / totalBytes) * 100), done, total: files.length }));
-        added += r.added.length;
-        failed += r.failed.length;
-      } catch (e) {
-        failed += batch.length;
-        flash(`${e.message}: ${batch.length} file(s) skipped`);
-      }
-      sentBytes += batchBytes;
-      done += batch.length;
-      setProgress({ pct: Math.round((sentBytes / totalBytes) * 100), done, total: files.length });
-      onChange?.();
-    }
-    setProgress(null);
-    flash(failed ? `${added} added, ${failed} skipped (not audio, unreadable or too big)` : `${added} song(s) added`);
-  }
 
   async function createPlaylist(e) {
     e.preventDefault();
@@ -138,27 +71,6 @@ export default function Admin({ code, title, note, library, pickable, flash, onC
         <span className="badge admin">admin</span>
       </div>
       {note && <div className="muted">{note}</div>}
-
-      <div
-        className={`dropzone ${over ? 'over' : ''}`}
-        onClick={() => !progress && fileRef.current.click()}
-        onDragOver={(e) => { e.preventDefault(); setOver(true); }}
-        onDragLeave={() => setOver(false)}
-        onDrop={(e) => { e.preventDefault(); setOver(false); if (!progress) upload(e.dataTransfer.files); }}
-      >
-        <input ref={fileRef} type="file" accept="audio/*" multiple hidden onChange={(e) => { upload(e.target.files); e.target.value = ''; }} />
-        {progress === null ? (
-          <>
-            <strong style={{ color: 'var(--upload)' }}>Upload songs</strong>
-            <div className="muted">Drop audio files here or tap to pick (mp3, m4a, ogg, wav, flac). Hundreds at once is fine.</div>
-          </>
-        ) : (
-          <div className="stack" style={{ gap: '.4rem' }}>
-            <div>Uploading {progress.done} / {progress.total} · {progress.pct}%</div>
-            <div className="progress"><div style={{ width: `${progress.pct}%`, background: 'var(--upload)' }} /></div>
-          </div>
-        )}
-      </div>
 
       <details className="yt-add">
         <summary><strong>Add from YouTube</strong> <span className="muted">· {editingPl ? `goes into “${editingPl.name}”` : 'pick a playlist below with Edit to add straight into it'}</span></summary>
@@ -219,7 +131,7 @@ export default function Admin({ code, title, note, library, pickable, flash, onC
               Add all {filteredSongs.length} matches
             </button>
           )}
-          {songSource.length === 0 && <p className="muted">No songs uploaded yet.</p>}
+          {songSource.length === 0 && <p className="muted">No songs here yet.</p>}
           <ul className="list" style={{ maxHeight: 420, overflowY: 'auto' }}>
             {filteredSongs.slice(0, songLimit).map((s) => (
               <li key={s.id}>

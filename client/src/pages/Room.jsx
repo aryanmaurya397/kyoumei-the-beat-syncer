@@ -5,6 +5,7 @@ import { YouTubePlayer } from '../ytPlayer.js';
 import { startBeat } from '../beat.js';
 import { setAlbumImage } from '../theme.js';
 import { coverUrl, fmt, getAdminToken, getClientId, getName, matches, setName } from '../identity.js';
+import SongLibrary from '../components/SongLibrary.jsx';
 import YouTubeSearch from '../components/YouTubeSearch.jsx';
 import { navigate } from '../App.jsx';
 import Admin from './Admin.jsx';
@@ -355,7 +356,7 @@ function RoomInner({ code, name }) {
       {isAdmin && (
         <Admin code={code} title="Room admin" library={roomLib}
           pickable={[...roomLib.songs, ...globalLib.songs]} flash={flash}
-          note="Songs you upload or add from YouTube here belong to this room. Everyone can play the default library." />
+          note="Playlists and YouTube links here belong to this room. Upload songs from the All songs tab." />
       )}
 
       {toast && <div className="toast">{toast}</div>}
@@ -384,7 +385,7 @@ function SongRow({ s, i, current, accent, canControl, onPlay, onQueue }) {
 }
 
 function Library({ roomLib, globalLib, playlists, songsById, state, canControl, control, flash }) {
-  const [tab, setTab] = useState('queue');
+  const [tab, setTab] = useState('all');
   const [query, setQuery] = useState('');
   const [limit, setLimit] = useState(PAGE);
   useEffect(() => setLimit(PAGE), [tab, query]);
@@ -409,9 +410,9 @@ function Library({ roomLib, globalLib, playlists, songsById, state, canControl, 
   return (
     <section className="card">
       <div className="tabs">
-        <button className={`small ${tab === 'yt' ? 'on' : ''}`} onClick={() => setTab('yt')}>▶ YouTube</button>
-        <button className={`small ${tab === 'queue' ? 'on' : ''}`} onClick={() => setTab('queue')}>Up next</button>
         <button className={`small ${tab === 'all' ? 'on' : ''}`} onClick={() => setTab('all')}>All songs · {roomLib.songs.length + globalLib.songs.length}</button>
+        <button className={`small ${tab === 'queue' ? 'on' : ''}`} onClick={() => setTab('queue')}>Up next</button>
+        <button className={`small ${tab === 'yt' ? 'on' : ''}`} onClick={() => setTab('yt')}>YouTube link</button>
         {roomLib.songs.length > 0 && (
           <button className={`small ${tab === 'room' ? 'on' : ''}`} onClick={() => setTab('room')}>Room songs · {roomLib.songs.length}</button>
         )}
@@ -425,12 +426,16 @@ function Library({ roomLib, globalLib, playlists, songsById, state, canControl, 
 
       {tab === 'yt' ? (
         <YouTubeSearch canControl={canControl} control={control} flash={flash} />
+      ) : tab === 'all' ? (
+        <SongLibrary songs={items} currentId={currentId} canPlay={!!canControl} flash={flash}
+          onPlay={(s) => control('play', { songId: s.id })}
+          onQueue={(s) => control('enqueue', { songId: s.id }).then((ok) => ok && flash(`Up next: ${s.title}`))} />
       ) : (
         <>
           <input className="search" type="search" placeholder={`Search ${label.toLowerCase()}…`} value={query} onChange={(e) => setQuery(e.target.value)} />
           {filtered.length === 0 ? (
             <p className="muted">
-              {query ? 'No matches.' : tab === 'queue' ? 'Nothing queued. Pick a song, a playlist or something from YouTube.' : 'No songs here yet.'}
+              {query ? 'No matches.' : tab === 'queue' ? 'Nothing queued. Pick a song, or a playlist.' : 'No songs here yet.'}
             </p>
           ) : (
             <>
