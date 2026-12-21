@@ -1,0 +1,6 @@
+{
+  "name": "kyoumei-showcase",
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "vite build" }
+}
