@@ -1,4 +1,8 @@
-# SyncRoom
+# Kyoumei - The Beat Syncer
+
+![Kyoumei](showcase/public/demo-poster.webp)
+
+**[See screenshots and a demo video](https://kyoumei-kappa.vercel.app)**
 
 Create a room, share the 6-digit code, and every device plays the same song at the same second.
 

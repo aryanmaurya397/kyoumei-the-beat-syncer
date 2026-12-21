@@ -39,7 +39,7 @@ export default function LibraryPage() {
       <Scene intensity={0.3} />
       <header className="row spread">
         <a className="logo" href="/" onClick={(e) => { e.preventDefault(); navigate('/'); }}
-          style={{ color: 'var(--text)', textDecoration: 'none', fontSize: '1.4rem' }}>SyncRoom</a>
+          style={{ color: 'var(--text)', textDecoration: 'none', fontSize: '1.4rem' }}>Kyoumei</a>
         <span className="muted">{lib.songs.length} songs · {lib.playlists.length} playlists · {Math.floor(minutes / 60)}h {minutes % 60}m</span>
         <div className="row">
           <SettingsButton />
@@ -55,7 +55,7 @@ export default function LibraryPage() {
         note="Every room can play these playlists." />
       <section className="card stack">
         <h2 style={{ margin: 0 }}>Bulk import from a folder</h2>
-        <div className="muted">Run this on the computer that hosts SyncRoom. Each subfolder becomes a playlist, re-running skips songs already imported, and rooms pick up the new songs within seconds.</div>
+        <div className="muted">Run this on the computer that hosts Kyoumei. Each subfolder becomes a playlist, re-running skips songs already imported, and rooms pick up the new songs within seconds.</div>
         <code className="cmd">cd ~/syncroom && npm run import -- ~/Music/YourFolder</code>
       </section>
       {toast && <div className="toast">{toast}</div>}

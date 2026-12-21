@@ -513,6 +513,6 @@ io.on('connection', (socket) => {
 
 streamAll();
 server.listen(PORT, () => {
-  console.log(`SyncRoom server on http://localhost:${PORT}`);
+  console.log(`Kyoumei server on http://localhost:${PORT}`);
   console.log(`Default library: open /library, password is in data/library-password.txt`);
 });

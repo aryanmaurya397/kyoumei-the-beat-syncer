@@ -239,7 +239,7 @@ function RoomInner({ code, name }) {
 
       <header className="row spread">
         <a className="logo" href="/" onClick={(e) => { e.preventDefault(); navigate('/'); }}
-          style={{ color: 'var(--text)', textDecoration: 'none', fontSize: '1.4rem' }}>SyncRoom</a>
+          style={{ color: 'var(--text)', textDecoration: 'none', fontSize: '1.4rem' }}>Kyoumei</a>
         <div className="row">
           <span className="muted">Room</span>
           <button className="room-code" title="Copy code"

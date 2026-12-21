@@ -118,7 +118,7 @@ export default function Home() {
 
       <div className="hero-ui">
         <div className="flap-row">
-          <span className="flap-label">SyncRoom · we play</span>
+          <span className="flap-label">Kyoumei · we play</span>
           <SplitFlap text={WORDS[word]} length={8} size="lg" />
         </div>
         <div className="card stack">
